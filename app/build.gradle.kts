@@ -10,8 +10,8 @@ android {
         applicationId = "com.matchday.tips"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "5.0"
+        versionCode = 6
+        versionName = "6.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

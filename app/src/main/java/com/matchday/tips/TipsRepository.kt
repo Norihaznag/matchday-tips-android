@@ -78,6 +78,7 @@ object TipsRepository {
             val today = dateValue == LocalDate.now()
             val upcoming = dateValue == null || !dateValue.isBefore(LocalDate.now())
             val id = digest("$home|$away|$date")
+
             if (!seen.add(id)) continue
 
             results += MatchTip(
@@ -138,24 +139,46 @@ object TipsRepository {
 
     private fun findCompetition(card: Element): String {
         var child: Element? = card
-        repeat(8) {
-            val parent = child?.parent() ?: return "Football"
-            val children = parent.children()
+        repeat(10) {
+            val parent = child?.parent() ?: return "Other"
+            val siblings = parent.children()
             val index = child?.siblingIndex() ?: 0
-            for (i in (index - 1) downTo maxOf(0, index - 8)) {
-                val sibling = children.getOrNull(i) ?: continue
-                val heading = if (sibling.tagName().matches(Regex("h[1-6]"))) sibling else sibling.selectFirst("h2,h3,h4,h5")
-                val title = heading?.text()?.trim().orEmpty()
-                if (title.length in 3..80 && !title.contains("prediction", true) &&
-                    !title.contains("upcoming event", true) && !title.contains("top prediction", true)
-                ) return title
+            for (i in (index - 1) downTo maxOf(0, index - 10)) {
+                val sibling = siblings.getOrNull(i) ?: continue
+                val candidates = buildList {
+                    if (sibling.tagName().matches(Regex("h[1-6]"))) add(sibling.text())
+                    sibling.select("h1,h2,h3,h4,h5,h6,button").forEach { add(it.text()) }
+                    add(sibling.text())
+                }
+                for (candidate in candidates) {
+                    val cleaned = cleanCompetition(candidate)
+                    if (cleaned != null) return cleaned
+                }
             }
             child = parent
         }
-        return "Football"
+        return "Other"
     }
 
-    private fun normalize(value: String): String = value.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+    private fun cleanCompetition(raw: String): String? {
+        var value = raw.replace(Regex("\\s+"), " ").trim()
+        if (value.isBlank()) return null
+
+        value = value.replace(Regex("(?i)^today'?s\\s+"), "")
+            .replace(Regex("(?i)^all\\s+"), "")
+            .replace(Regex("(?i)\\s*predictions?\\s*(?:&\\s*betting\\s*tips?)?.*$"), "")
+            .replace(Regex("(?i)\\s*betting\\s*tips?.*$"), "")
+            .trim(' ', '-', '–', '|', ':', '&')
+
+        val lower = value.lowercase(Locale.ROOT)
+        if (value.length !in 3..55) return null
+        if (lower in listOf("upcoming events", "our top", "top", "football", "today", "tomorrow")) return null
+        if ("upcoming" in lower || "our top" in lower || "all results" in lower) return null
+        return value
+    }
+
+    private fun normalize(value: String): String =
+        value.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
 
     private fun parseDate(value: String): LocalDate? {
         if (value.isBlank()) return null
@@ -164,11 +187,15 @@ object TipsRepository {
         }
     }
 
-    private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray()).take(10).joinToString("") { "%02x".format(it) }
+    private fun digest(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).take(10)
+            .joinToString("") { "%02x".format(it) }
 
-    private fun String.removePrefixIgnoreCase(prefix: String): String = if (startsWith(prefix, true)) substring(prefix.length) else this
-    private fun String.removeSuffixIgnoreCase(suffix: String): String = if (endsWith(suffix, true)) dropLast(suffix.length) else this
+    private fun String.removePrefixIgnoreCase(prefix: String): String =
+        if (startsWith(prefix, true)) substring(prefix.length) else this
+
+    private fun String.removeSuffixIgnoreCase(suffix: String): String =
+        if (endsWith(suffix, true)) dropLast(suffix.length) else this
 
     fun encode(items: List<MatchTip>): String {
         val array = JSONArray()
@@ -190,7 +217,7 @@ object TipsRepository {
         (0 until array.length()).map { i ->
             val o = array.getJSONObject(i)
             MatchTip(
-                id = o.optString("id"), league = o.optString("league", "Football"),
+                id = o.optString("id"), league = o.optString("league", "Other"),
                 date = o.optString("date"), kickoff = o.optString("kickoff"),
                 home = o.optString("home"), away = o.optString("away"),
                 homeLogo = o.optString("homeLogo"), awayLogo = o.optString("awayLogo"),

@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 
 plugins {
     id("com.android.application")
@@ -12,8 +14,6 @@ val signingStore = System.getenv("SIGNING_KEYSTORE_PATH")
 val signingAlias = System.getenv("SIGNING_KEY_ALIAS")
 val signingStorePassword = System.getenv("SIGNING_STORE_PASSWORD")
 val signingKeyPassword = System.getenv("SIGNING_KEY_PASSWORD")
-
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 android {
     namespace = "com.whispers.football"

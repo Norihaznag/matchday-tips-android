@@ -71,7 +71,7 @@ object TipsRepository {
             val prediction = extractValue(flat, "Our prediction", marketLabels + "Our prediction")
             if (prediction.isBlank()) continue
 
-            val competition = findCompetition(link, card)
+            val competition = findCompetition(link)
             val date = datePattern.find(flat)?.value.orEmpty()
             val kickoff = timePattern.find(flat)?.value.orEmpty()
             val dateValue = parseDate(date)
@@ -113,69 +113,49 @@ object TipsRepository {
         return null
     }
 
-    private fun findCompetition(link: Element, card: Element): Pair<String, String> {
-        fun candidateFrom(element: Element): String? {
-            val nodes = buildList {
-                if (element.tagName().matches(Regex("h[1-6]|button"))) add(element)
-                element.select("h1,h2,h3,h4,h5,h6,button").forEach { add(it) }
-                add(element)
-            }
-            return nodes.asSequence().mapNotNull { cleanCompetition(it.text()) }.firstOrNull()
-        }
-
-        fun logoFrom(element: Element): String {
-            val image = element.select("img").firstOrNull() ?: return ""
-            return imageUrl(image)
-        }
-
+    private fun findCompetition(link: Element): Pair<String, String> {
+        // Competition labels are explicit site buttons ("X predictions & betting tips").
+        // Do not infer a league from adjacent match-market text.
         var node: Element? = link
         repeat(12) {
             val current = node ?: return Pair("Other", "")
             var sibling = current.previousElementSibling()
-            repeat(10) {
-                val prior = sibling ?: return@repeat
-                val name = candidateFrom(prior)
-                if (name != null) {
-                    val logo = logoFrom(prior).ifBlank { findLeagueIconNearby(prior) }
+            var count = 0
+            while (sibling != null && count < 12) {
+                val prior = sibling
+                val buttons = buildList<Element> {
+                    if (prior.tagName().equals("button", ignoreCase = true)) add(prior)
+                    prior.select("button").forEach { add(it) }
+                }
+                for (button in buttons) {
+                    val name = cleanCompetition(button.text()) ?: continue
+                    val logo = button.selectFirst("img")?.let { imageUrl(it) }.orEmpty()
                     return Pair(name, logo)
                 }
                 sibling = prior.previousElementSibling()
+                count++
             }
             node = current.parent()
-        }
-
-        // Some page templates put the competition button inside a shared wrapper.
-        val wrapper = card.parent()
-        if (wrapper != null) {
-            wrapper.select("button").forEach { button ->
-                val name = cleanCompetition(button.text())
-                if (name != null) return Pair(name, logoFrom(button))
-            }
         }
         return Pair("Other", "")
     }
 
-    private fun findLeagueIconNearby(element: Element): String {
-        val parent = element.parent() ?: return ""
-        val imgs = parent.select("img")
-        return imgs.firstOrNull()?.let { imageUrl(it) }.orEmpty()
-    }
-
     private fun cleanCompetition(raw: String): String? {
-        var value = raw.replace(Regex("\\s+"), " ").trim()
-        if (value.isBlank()) return null
-        value = value
+        val value = raw.replace(Regex("\\s+"), " ")
             .replace(Regex("(?i)^today'?s\\s+"), "")
             .replace(Regex("(?i)^all\\s+"), "")
-            .replace(Regex("(?i)^our\\s+top\\s+predictions?\\s+for\\s+today.*$"), "")
-            .replace(Regex("(?i)\\s*predictions?\\s*(?:&\\s*betting\\s*tips?)?.*$"), "")
-            .replace(Regex("(?i)\\s*betting\\s*tips?.*$"), "")
-            .trim(' ', '-', '–', '|', ':', '&')
-        val lower = value.lowercase(Locale.ROOT)
-        if (value.length !in 3..55) return null
-        if (lower in listOf("upcoming events", "our top", "top", "football", "today", "tomorrow", "other")) return null
-        if ("upcoming" in lower || "all results" in lower || "results" in lower) return null
-        return value
+            .trim()
+
+        // Only accept an actual competition-heading label. This rejects
+        // "Anytime goalscorer Akor Adams", "Half-time result Draw", etc.
+        val match = Regex(
+            "(?i)^(.+?)\\s+predictions?\\s*(?:&\\s*betting\\s*tips?)?$"
+        ).matchEntire(value) ?: return null
+
+        val name = match.groupValues[1].trim().trim('-', '–', '|', ':', '&')
+        if (name.length !in 3..55) return null
+        if (name.contains("upcoming", true) || name.contains("our top", true)) return null
+        return name
     }
 
     private fun findTeamLogo(card: Element, team: String): String {
@@ -241,8 +221,8 @@ object TipsRepository {
             val o = array.getJSONObject(i)
             MatchTip(
                 id = o.optString("id"),
-                league = o.optString("league", "Other"),
-                leagueLogo = o.optString("leagueLogo", ""),
+                league = cleanCompetition(o.optString("league")) ?: "Other",
+                leagueLogo = if (cleanCompetition(o.optString("league")) != null) o.optString("leagueLogo") else "",
                 date = o.optString("date"),
                 kickoff = o.optString("kickoff"),
                 home = o.optString("home"),

@@ -191,6 +191,7 @@ object TipsRepository {
         items.forEach { item ->
             array.put(JSONObject().apply {
                 put("id", item.id); put("league", item.league); put("leagueLogo", item.leagueLogo)
+                put("leagueVerified", item.league.isNotBlank() && !item.league.equals("Other", true))
                 put("date", item.date); put("kickoff", item.kickoff)
                 put("home", item.home); put("away", item.away)
                 put("homeLogo", item.homeLogo); put("awayLogo", item.awayLogo)
@@ -206,10 +207,12 @@ object TipsRepository {
         val array = JSONArray(raw)
         (0 until array.length()).map { i ->
             val o = array.getJSONObject(i)
+            val storedLeague = o.optString("league", "Other")
+            val verifiedLeague = o.optBoolean("leagueVerified", false)
             MatchTip(
                 id = o.optString("id"),
-                league = cleanCompetition(o.optString("league")) ?: "Other",
-                leagueLogo = if (cleanCompetition(o.optString("league")) != null) o.optString("leagueLogo") else "",
+                league = if (verifiedLeague && storedLeague.isNotBlank()) storedLeague else cleanCompetition(storedLeague) ?: "Other",
+                leagueLogo = if (verifiedLeague || cleanCompetition(storedLeague) != null) o.optString("leagueLogo") else "",
                 date = o.optString("date"),
                 kickoff = o.optString("kickoff"),
                 home = o.optString("home"),

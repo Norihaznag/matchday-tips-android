@@ -13,6 +13,8 @@ val signingAlias = System.getenv("SIGNING_KEY_ALIAS")
 val signingStorePassword = System.getenv("SIGNING_STORE_PASSWORD")
 val signingKeyPassword = System.getenv("SIGNING_KEY_PASSWORD")
 
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 android {
     namespace = "com.whispers.football"
     compileSdk = 36
@@ -58,10 +60,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
         isCoreLibraryDesugaringEnabled = true
     }
-    kotlinOptions { jvmTarget = "17" }
+    // Kotlin 2.3: use the typed compilerOptions DSL.
+
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

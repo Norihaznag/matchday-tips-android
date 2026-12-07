@@ -306,9 +306,26 @@ private fun MatchdayApp(
 
 private data class LeagueOption(val name: String, val logoUrl: String)
 
+private fun leagueLogoFallback(name: String, sourceUrl: String): String {
+    if (sourceUrl.isNotBlank()) return sourceUrl
+    val value = name.lowercase(Locale.ROOT)
+    return when {
+        "champions league" in value -> "https://crests.football-data.org/CL.png"
+        "europa league" in value -> "https://crests.football-data.org/EL.png"
+        "conference league" in value -> "https://crests.football-data.org/UCL.png"
+        "fa cup" in value -> "https://crests.football-data.org/FAC.png"
+        "efl cup" in value || "league cup" in value -> "https://crests.football-data.org/FLC.png"
+        "eredivisie" in value -> "https://crests.football-data.org/ED.png"
+        "primeira liga" in value -> "https://crests.football-data.org/PPL.png"
+        "championship" in value -> "https://crests.football-data.org/ELC.png"
+        else -> ""
+    }
+}
+
 @Composable
 private fun LeagueFilter(name: String, logoUrl: String, selected: Boolean, onClick: () -> Unit) {
     val drawable = leagueDrawable(name)
+    val resolvedLogoUrl = leagueLogoFallback(name, logoUrl)
     Column(
         Modifier.widthIn(min = 52.dp, max = 100.dp)
             .clip(RoundedCornerShape(17.dp))
@@ -326,7 +343,7 @@ private fun LeagueFilter(name: String, logoUrl: String, selected: Boolean, onCli
                 Text("All", color = Color.White, fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
             drawable != 0 -> Image(painterResource(drawable), name, Modifier.size(42.dp), contentScale = ContentScale.Fit)
-            logoUrl.isNotBlank() -> CachedNetworkLogo(logoUrl, name, 42.dp)
+            resolvedLogoUrl.isNotBlank() -> CachedNetworkLogo(resolvedLogoUrl, name, 42.dp)
             else -> Box(Modifier.height(42.dp), contentAlignment = Alignment.Center) {
                 Text(name.take(12), color = if (selected) Purple else SecondaryText, fontFamily = Inter,
                     fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -362,9 +379,10 @@ private fun MatchEditorialRow(match: MatchTip, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(top = 13.dp, bottom = 15.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val leagueRes = leagueDrawable(match.league)
+            val leagueUrl = leagueLogoFallback(match.league, match.leagueLogo)
             when {
                 leagueRes != 0 -> Image(painterResource(leagueRes), match.league, Modifier.size(25.dp), contentScale = ContentScale.Fit)
-                match.leagueLogo.isNotBlank() -> CachedNetworkLogo(match.leagueLogo, match.league, 25.dp)
+                leagueUrl.isNotBlank() -> CachedNetworkLogo(leagueUrl, match.league, 25.dp)
             }
             if (match.league.isNotBlank() && !match.league.equals("Other", true) && !match.league.equals("Football", true)) {
                 Text(match.league, color = SecondaryText, fontFamily = Inter, fontSize = 12.sp,
@@ -478,7 +496,7 @@ private fun MatchDetailScreen(match: MatchTip, onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val local = leagueDrawable(match.league)
                             if (local != 0) Image(painterResource(local), match.league, Modifier.size(25.dp))
-                            else if (match.leagueLogo.isNotBlank()) CachedNetworkLogo(match.leagueLogo, match.league, 25.dp)
+                            else if (leagueLogoFallback(match.league, match.leagueLogo).isNotBlank()) CachedNetworkLogo(leagueLogoFallback(match.league, match.leagueLogo), match.league, 25.dp)
                             Text(match.league, color = SecondaryText, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp).weight(1f))
                             ClockGlyph()
                             Spacer(Modifier.width(6.dp))

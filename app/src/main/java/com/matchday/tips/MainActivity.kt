@@ -43,6 +43,7 @@ import java.util.Locale
 
 private val Background = Color(0xFF070A10)
 private val SurfaceDark = Color(0xFF101820)
+private val DrawerSurface = Color(0xFF101820)
 private val CardTop = Color(0xFF192630)
 private val CardBottom = Color(0xFF10171F)
 private val PrimaryText = Color(0xFFF7FAFC)

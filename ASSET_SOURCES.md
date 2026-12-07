@@ -1,5 +1,5 @@
-# Bundled assets
+# Asset sources
 
-- Eight league marks are bundled from the rights-cleared static logo collection at https://github.com/sachawd/wc26-assets. The source README identifies these assets as approved, rights-cleared static images.
-- The Inter variable font is from https://github.com/google/fonts/tree/main/ofl/inter and is distributed under the SIL Open Font License 1.1. The license is stored at app/src/main/assets/licenses/Inter-OFL.txt.
-- For competitions without a bundled mark, the app uses a real image URL supplied by Football Whispers when available and caches it on device. It does not substitute unrelated icons or invent league badges.
+- The app uses the Inter variable font from the Google Fonts repository, licensed under the SIL Open Font License 1.1. The license text is bundled at `app/src/main/assets/licenses/Inter-OFL.txt`.
+- No third-party club crests or competition logos are bundled. Team marks in the app are original typographic initials.
+- Football data is supplied by the Football-Data.org API and attributed in the app.

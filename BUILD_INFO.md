@@ -1,0 +1,1 @@
+Matchday v3 rebuild: prediction-first native UI, corrected fixture parsing, team crests with Coil image caching, and offline prediction cache. The build workflow is triggered on pushes to main.

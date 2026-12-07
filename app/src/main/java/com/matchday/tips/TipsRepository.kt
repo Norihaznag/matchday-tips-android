@@ -53,25 +53,39 @@ object TipsRepository {
     }
 
     private fun parse(document: Document): List<MatchTip> {
-        val links = document.select("a[href]")
         val results = mutableListOf<MatchTip>()
         val seen = mutableSetOf<String>()
+        var activeCompetition = "Other" to ""
 
-        for (link in links) {
-            val linkText = link.text().replace(Regex("\\s+"), " ").trim()
+        // Walk the document in source order. Only official competition buttons
+        // can change the current competition; market labels and nearby card text
+        // are never considered league names.
+        for (element in document.getAllElements()) {
+            if (element.tagName().equals("button", ignoreCase = true)) {
+                val name = cleanCompetition(element.text())
+                if (name != null) {
+                    val logo = element.selectFirst("img")?.let { imageUrl(it) }.orEmpty()
+                    activeCompetition = name to logo
+                }
+                continue
+            }
+
+            if (!element.tagName().equals("a", ignoreCase = true)) continue
+            val linkText = element.text().replace(Regex("\\s+"), " ").trim()
             if (!linkText.startsWith("Read full ", true) || !linkText.endsWith(" prediction", true)) continue
-            val fixture = linkText.removePrefixIgnoreCase("Read full ").removeSuffixIgnoreCase(" prediction").trim()
+
+            val fixture = linkText.removePrefixIgnoreCase("Read full ")
+                .removeSuffixIgnoreCase(" prediction").trim()
             val parts = fixturePattern.matchEntire(fixture) ?: continue
             val home = parts.groupValues[1].trim()
             val away = parts.groupValues[2].trim()
             if (home.isBlank() || away.isBlank()) continue
 
-            val card = findMatchCard(link) ?: continue
+            val card = findMatchCard(element) ?: continue
             val flat = card.text().replace(Regex("\\s+"), " ").trim()
             val prediction = extractValue(flat, "Our prediction", marketLabels + "Our prediction")
             if (prediction.isBlank()) continue
 
-            val competition = findCompetition(link)
             val date = datePattern.find(flat)?.value.orEmpty()
             val kickoff = timePattern.find(flat)?.value.orEmpty()
             val dateValue = parseDate(date)
@@ -82,8 +96,8 @@ object TipsRepository {
 
             results += MatchTip(
                 id = id,
-                league = competition.first,
-                leagueLogo = competition.second,
+                league = activeCompetition.first,
+                leagueLogo = activeCompetition.second,
                 date = date,
                 kickoff = kickoff,
                 home = home,
@@ -111,33 +125,6 @@ object TipsRepository {
             current = node.parent()
         }
         return null
-    }
-
-    private fun findCompetition(link: Element): Pair<String, String> {
-        // Competition labels are explicit site buttons ("X predictions & betting tips").
-        // Do not infer a league from adjacent match-market text.
-        var node: Element? = link
-        repeat(12) {
-            val current = node ?: return Pair("Other", "")
-            var sibling = current.previousElementSibling()
-            var count = 0
-            while (sibling != null && count < 12) {
-                val prior = sibling
-                val buttons = buildList<Element> {
-                    if (prior.tagName().equals("button", ignoreCase = true)) add(prior)
-                    prior.select("button").forEach { add(it) }
-                }
-                for (button in buttons) {
-                    val name = cleanCompetition(button.text()) ?: continue
-                    val logo = button.selectFirst("img")?.let { imageUrl(it) }.orEmpty()
-                    return Pair(name, logo)
-                }
-                sibling = prior.previousElementSibling()
-                count++
-            }
-            node = current.parent()
-        }
-        return Pair("Other", "")
     }
 
     private fun cleanCompetition(raw: String): String? {

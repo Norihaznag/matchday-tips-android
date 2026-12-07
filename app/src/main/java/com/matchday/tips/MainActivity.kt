@@ -337,7 +337,7 @@ private fun LeagueFilter(name: String, logoUrl: String, selected: Boolean, onCli
         when {
             name == "All" -> Box(
                 Modifier.size(42.dp).clip(CircleShape)
-                    .background(if (selected) AccentGradient else Color(0xFF191627)),
+                    .then(if (selected) Modifier.background(AccentGradient) else Modifier.background(Color(0xFF191627))),
                 contentAlignment = Alignment.Center
             ) {
                 Text("All", color = Color.White, fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.Bold)

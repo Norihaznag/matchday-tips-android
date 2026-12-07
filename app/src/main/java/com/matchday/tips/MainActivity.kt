@@ -172,25 +172,31 @@ private fun MatchdayApp(
             Scaffold(containerColor = Background, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { scaffoldPadding ->
                 Column(Modifier.fillMaxSize().padding(scaffoldPadding).statusBarsPadding().navigationBarsPadding()) {
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 7.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }, modifier = Modifier.size(46.dp)) {
-                            Icon(Icons.Default.Menu, "Menu", tint = PrimaryText, modifier = Modifier.size(25.dp))
+                        RoundAction(Icons.Default.Menu, "Open menu") { scope.launch { drawerState.open() } }
+                        Spacer(Modifier.weight(1f))
+                        RoundAction(if (searchOpen) Icons.Default.Close else Icons.Default.Search, "Search") {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) query = ""
                         }
-                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                            Text("Today's predictions", color = PrimaryText, fontSize = 25.sp,
-                                fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
-                            Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()),
-                                color = SecondaryText, fontSize = 12.sp)
-                        }
-                        IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }, modifier = Modifier.size(42.dp)) {
-                            Icon(if (searchOpen) Icons.Default.Close else Icons.Default.Search, "Search", tint = PrimaryText, modifier = Modifier.size(23.dp))
-                        }
-                        IconButton(onClick = { refresh() }, enabled = !refreshing, modifier = Modifier.size(42.dp)) {
-                            if (refreshing) CircularProgressIndicator(Modifier.size(19.dp), color = AccentGreen, strokeWidth = 2.dp)
-                            else Icon(Icons.Default.Refresh, "Refresh", tint = PrimaryText, modifier = Modifier.size(22.dp))
-                        }
+                        Spacer(Modifier.width(10.dp))
+                        RoundAction(Icons.Default.BookmarkBorder, "Saved picks") { selectedTab = "Saved" }
+                        Spacer(Modifier.width(10.dp))
+                        RoundAction(Icons.Default.Refresh, "Refresh", enabled = !refreshing, loading = refreshing) { refresh() }
+                    }
+
+                    Column(Modifier.padding(start = 23.dp, end = 23.dp, top = 10.dp, bottom = 17.dp)) {
+                        Text("Today's", color = PrimaryText, fontSize = 40.sp, fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1.7).sp, lineHeight = 43.sp)
+                        Text("Predictions", style = TextStyle(
+                            brush = Brush.horizontalGradient(listOf(AccentGreen, AccentCyan)),
+                            fontSize = 43.sp, fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-1.7).sp, lineHeight = 46.sp
+                        ))
+                        Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()),
+                            color = SecondaryText, fontSize = 14.sp, modifier = Modifier.padding(top = 7.dp))
                     }
 
                     if (searchOpen) {
@@ -213,23 +219,35 @@ private fun MatchdayApp(
                     }
 
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(22.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 3.dp)
+                            .clip(RoundedCornerShape(28.dp)).background(Color(0xFF171B21)).padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         listOf("Today", "Upcoming", "Saved").forEach { tab ->
                             val active = selectedTab == tab
-                            Column(Modifier.clickable { selectedTab = tab }.padding(vertical = 7.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(tab, color = if (active) PrimaryText else SecondaryText, fontSize = 14.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
-                                Spacer(Modifier.height(7.dp))
-                                Box(Modifier.width(if (active) 28.dp else 0.dp).height(3.dp).clip(CircleShape)
-                                    .background(Brush.horizontalGradient(listOf(AccentGreen, AccentCyan))))
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
+                                    .then(if (active) Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF087A4C), Color(0xFF10A889)))) else Modifier)
+                                    .clickable { selectedTab = tab }
+                                    .padding(vertical = 13.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(tab, color = if (active) Color.White else SecondaryText,
+                                    fontSize = 14.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                             }
                         }
-                        Spacer(Modifier.weight(1f))
-                        Text(visible.size.toString() + " picks", color = AccentGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 23.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(when (selectedTab) {
+                            "Upcoming" -> "UPCOMING MATCHES"
+                            "Saved" -> "SAVED PICKS"
+                            else -> "TODAY'S PICKS"
+                        }, color = SecondaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.6.sp, modifier = Modifier.weight(1f))
+                        Text(visible.size.toString() + " picks", color = AccentGreen,
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
 
                     if (visible.isEmpty() && !refreshing) {
@@ -302,57 +320,102 @@ private fun MatchdayApp(
     }
 }
 
+private fun cleanPrediction(value: String): String =
+    value.replace("🔥", "").replace("  ", " ").trim()
+
+@Composable
+private fun RoundAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    onClick: () -> Unit
+) {
+    Box(
+        Modifier.size(46.dp).clip(CircleShape).background(Color(0xFF171D25))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (loading) CircularProgressIndicator(Modifier.size(19.dp), color = AccentGreen, strokeWidth = 2.dp)
+        else Icon(icon, contentDescription = description, tint = PrimaryText, modifier = Modifier.size(22.dp))
+    }
+}
+
 @Composable
 private fun PredictionCard(item: MatchTip, saved: Boolean, onOpen: () -> Unit, onSave: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF19232C), Color(0xFF10171E), Color(0xFF151321))))
-            .border(1.dp, Color(0xFF263640), RoundedCornerShape(23.dp))
-            .clickable(onClick = onOpen).padding(horizontal = 17.dp, vertical = 15.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(CardTop, CardBottom, Color(0xFF171623))))
+            .border(1.dp, Color(0xFF2A3943), RoundedCornerShape(24.dp))
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (item.league.isNotBlank() && item.league != "Football")
-                Text(item.league, color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            else Spacer(Modifier.weight(1f))
-            Text(listOf(item.date, item.kickoff).filter { it.isNotBlank() }.joinToString(" · "), color = SecondaryText, fontSize = 11.sp)
-            IconButton(onClick = onSave, modifier = Modifier.size(34.dp)) {
+            Text(
+                if (item.league.isNotBlank() && item.league != "Football") item.league else "FOOTBALL",
+                color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(item.kickoff.ifBlank { item.date }, color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(4.dp))
+            Box(Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onSave), contentAlignment = Alignment.Center) {
                 Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "Save pick",
                     tint = if (saved) AccentGreen else SecondaryText, modifier = Modifier.size(19.dp))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 15.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             TeamColumn(item.home, item.homeLogo, Modifier.weight(1f))
-            Text("VS", color = SecondaryText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp))
+            Text("VS", color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 5.dp))
             TeamColumn(item.away, item.awayLogo, Modifier.weight(1f))
         }
-        HorizontalDivider(color = Separator, thickness = 0.8.dp)
-        Text("PREDICTION", color = SecondaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-            letterSpacing = 1.6.sp, modifier = Modifier.padding(top = 12.dp))
-        Text(item.prediction, color = Color(0xFF72F0B4), fontSize = 23.sp, fontWeight = FontWeight.ExtraBold,
-            lineHeight = 28.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(Brush.horizontalGradient(listOf(Color(0xFF0D543B), Color(0xFF087A68))))
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("PREDICTION", color = Color(0xFFB4F5D6), fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Text(
+                    cleanPrediction(item.prediction),
+                    color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold,
+                    lineHeight = 28.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp)
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun TeamColumn(name: String, url: String, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Crest(name, url, 66.dp)
-        Spacer(Modifier.height(8.dp))
-        Text(name, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+        Crest(name, url, 82.dp)
+        Spacer(Modifier.height(7.dp))
+        Text(name, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 19.sp)
     }
 }
 
 @Composable
 private fun Crest(name: String, url: String, size: Dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(Color(0xFF202B35))
-        .border(1.dp, Color(0xFF34434D), CircleShape), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         if (url.isBlank()) {
-            Text(name.firstOrNull()?.uppercaseChar()?.toString() ?: "?", color = AccentGreen, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Box(Modifier.size(62.dp).clip(CircleShape).background(Color(0xFF202B35))
+                .border(1.dp, Color(0xFF34434D), CircleShape), contentAlignment = Alignment.Center) {
+                Text(name.firstOrNull()?.uppercaseChar()?.toString() ?: "?", color = AccentGreen,
+                    fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            }
         } else {
-            AsyncImage(model = url, contentDescription = "$name crest",
-                modifier = Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
+            AsyncImage(model = url, contentDescription = name + " crest",
+                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
     }
 }

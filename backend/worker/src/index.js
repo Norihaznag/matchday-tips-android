@@ -16,8 +16,7 @@ function errorJson(message, status = 400) {
 
 function isAllowed(path) {
   return path === "/api/competitions" ||
-    /^\/api\/competitions\/[A-Z0-9]{2,5}\/(matches|standings)$/.test(path) ||
-    false;
+    /^\/api\/competitions\/[A-Z0-9]{2,5}\/(matches|standings)$/.test(path);
 }
 
 function ttl(path) {

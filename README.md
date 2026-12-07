@@ -60,3 +60,7 @@ A draft is in `docs/privacy-policy.html`. Replace the contact placeholder, publi
 - No official team or competition crests are included.
 - Live-score availability is not included in the free plan.
 - Google Play and AdMob approval are not guaranteed.
+
+## Commercial-use confirmation
+
+The public Football-Data.org general terms describe one API key per application, fair use and visible attribution, but they do not clearly spell out ad-supported commercial use of the free tier. Because Whispers will show AdMob ads, obtain written confirmation from Football-Data.org before the public launch (support contact on their terms page: daniel@football-data.org). Do not move the API key into the Android app. The free plan is limited to the 12 listed competitions and 10 requests/minute.

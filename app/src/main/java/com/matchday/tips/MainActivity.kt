@@ -41,13 +41,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Background = Color(0xFF070B10)
-private val SurfaceDark = Color(0xFF111820)
-private val PrimaryText = Color(0xFFF5F8FA)
-private val SecondaryText = Color(0xFF9BA8B3)
-private val AccentGreen = Color(0xFF54E6A5)
+private val Background = Color(0xFF070A10)
+private val SurfaceDark = Color(0xFF101820)
+private val CardTop = Color(0xFF192630)
+private val CardBottom = Color(0xFF10171F)
+private val PrimaryText = Color(0xFFF7FAFC)
+private val SecondaryText = Color(0xFFA2ADB7)
+private val AccentGreen = Color(0xFF63E9A9)
 private val AccentCyan = Color(0xFF35C9D8)
-private val Separator = Color(0xFF28343D)
+private val Separator = Color(0xFF2B3942)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

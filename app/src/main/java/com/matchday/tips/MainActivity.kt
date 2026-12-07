@@ -529,4 +529,4 @@ private fun MatchDetailScreen(match: MatchTip, onBack: () -> Unit) {
 }
 
 private fun cleanPrediction(value: String): String =
-    value.replace("🔥", "").replace("✨", "").replace(Regex("\\\\s+"), " ").trim()
+    value.replace("🔥", "").replace("✨", "").replace(Regex("\\s+"), " ").trim()

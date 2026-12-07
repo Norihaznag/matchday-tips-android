@@ -31,9 +31,9 @@ data class MatchTip(
 
 object TipsRepository {
     private const val URL = "https://footballwhispers.com/blog/todays-betting-tips/"
-    private val fixturePattern = Regex("(?i)^(.+?)\\\\s+vs\\\\.?\\\\s+(.+?)$")
-    private val datePattern = Regex("\\\\b\\\\d{1,2}/\\\\d{1,2}/\\\\d{2,4}\\\\b")
-    private val timePattern = Regex("\\\\b(?:[01]?\\\\d|2[0-3]):[0-5]\\\\d\\\\b")
+    private val fixturePattern = Regex("(?i)^(.+?)\\s+vs\\.?\\s+(.+?)$")
+    private val datePattern = Regex("\\b\\d{1,2}/\\d{1,2}/\\d{2,4}\\b")
+    private val timePattern = Regex("\\b(?:[01]?\\d|2[0-3]):[0-5]\\d\\b")
     private val marketLabels = listOf(
         "Hot tip", "Correct score", "Anytime goalscorer", "Both Teams To Score",
         "Total cards", "Double chance", "Total Goals", "HT/FT", "To qualify",
@@ -70,7 +70,7 @@ object TipsRepository {
             }
 
             if (!element.tagName().equals("a", ignoreCase = true)) continue
-            val text = element.text().replace(Regex("\\\\s+"), " ").trim()
+            val text = element.text().replace(Regex("\\s+"), " ").trim()
 
             if (text.startsWith("All ", ignoreCase = true) &&
                 text.contains("predictions", true) && text.contains("betting tips", true)
@@ -98,7 +98,7 @@ object TipsRepository {
             if (home.isBlank() || away.isBlank()) continue
 
             val card = findMatchCard(element) ?: continue
-            val plain = card.text().replace(Regex("\\\\s+"), " ").trim()
+            val plain = card.text().replace(Regex("\\s+"), " ").trim()
             val prediction = extractValue(plain, "Our prediction", marketLabels + "Our prediction")
             if (prediction.isBlank()) continue
 
@@ -132,12 +132,12 @@ object TipsRepository {
     }
 
     private fun cleanCompetition(raw: String): String? {
-        val value = raw.replace(Regex("\\\\s+"), " ")
-            .replace(Regex("(?i)^today'?s\\\\s+"), "")
-            .replace(Regex("(?i)^all\\\\s+"), "")
+        val value = raw.replace(Regex("\\s+"), " ")
+            .replace(Regex("(?i)^today'?s\\s+"), "")
+            .replace(Regex("(?i)^all\\s+"), "")
             .trim()
 
-        val match = Regex("(?i)^(.+?)\\\\s+predictions?\\\\s*&\\\\s*betting\\\\s*tips?$")
+        val match = Regex("(?i)^(.+?)\\s+predictions?\\s*&\\s*betting\\s*tips?$")
             .matchEntire(value) ?: return null
         val name = match.groupValues[1].trim().trim('-', '–', '|', ':', '&')
         if (name.length !in 3..60) return null
@@ -180,10 +180,10 @@ object TipsRepository {
     }
 
     private fun extractValue(text: String, label: String, labels: List<String>): String {
-        val start = Regex("(?i)\\\\b" + Regex.escape(label) + "\\\\b\\\\s*").find(text) ?: return ""
+        val start = Regex("(?i)\\b" + Regex.escape(label) + "\\b\\s*").find(text) ?: return ""
         val end = labels.asSequence()
             .filterNot { it.equals(label, true) }
-            .mapNotNull { Regex("(?i)\\\\b" + Regex.escape(it) + "\\\\b").find(text, start.range.last + 1)?.range?.first }
+            .mapNotNull { Regex("(?i)\\b" + Regex.escape(it) + "\\b").find(text, start.range.last + 1)?.range?.first }
             .minOrNull() ?: text.length
         return text.substring(start.range.last + 1, end).trim().trim(':', '-', '•', '|').take(180)
     }

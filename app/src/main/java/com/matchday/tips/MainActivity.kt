@@ -135,8 +135,8 @@ private fun MatchdayApp(
             secondary = SecondaryText
         )
     ) {
-        Scaffold(containerColor = Background, contentWindowInsets = WindowInsets(0)) { scaffoldPadding ->
-            Column(Modifier.fillMaxSize().padding(scaffoldPadding).statusBarsPadding()) {
+        Scaffold(containerColor = Background, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { scaffoldPadding ->
+            Column(Modifier.fillMaxSize().padding(scaffoldPadding).statusBarsPadding().navigationBarsPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 10.dp, bottom = 18.dp),
                     verticalAlignment = Alignment.CenterVertically

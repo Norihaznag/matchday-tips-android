@@ -1,17 +1,62 @@
-# Matchday Tips (Android)
 
-A small native Android app built with Kotlin and Jetpack Compose. The app uses a notebook-inspired interface and opens the Football Whispers daily tips page in the browser.
+# Whispers for Android
 
-## Build
+Whispers is an original football information and analytics app. It contains fixtures, results, standings, recent form and head-to-head history. It does not publish betting picks, odds, bookmaker links or wagering recommendations.
 
-- JDK 17
-- Android SDK Platform 35
-- Gradle 8.9
+## Data provider
 
-Run: `gradle :app:assembleDebug`
+The app uses the football-data.org API through a Cloudflare Worker proxy.
 
-The APK is created at `app/build/outputs/apk/debug/app-debug.apk`.
+1. Create an account at https://www.football-data.org/client/register.
+2. Review and accept the provider's current terms for this application.
+3. Deploy the Worker in `backend/worker` and store the API token as the Worker secret `FOOTBALL_DATA_TOKEN`.
+4. Set the Worker URL as GitHub Actions secret `WHISPERS_API_BASE_URL`.
 
-GitHub Actions builds the debug APK on pushes to `main`/`master` and on manual workflow dispatch. Download it from the workflow run's Artifacts section.
+The Worker caches responses to reduce API usage. The free plan currently lists 12 competitions, delayed scores/schedules, fixtures and league tables, with a 10 calls/minute limit. The app can be distributed worldwide, but free data coverage is not worldwide; a broader plan may be required later.
 
-This app links to third-party content and does not reproduce or guarantee predictions. Betting involves risk and is subject to local law and age restrictions. Store distribution approval is not guaranteed.
+The app displays the required attribution: **Football data provided by the Football-Data.org API**.
+
+## Graphics and fonts
+
+No club or league crests are bundled. The provider's terms say team logos and profile photos remain copyrighted by their owners and require separate consent. Whispers uses original typographic team initials. Inter is bundled under the SIL Open Font License; see `app/src/main/assets/licenses/Inter-OFL.txt`.
+
+## AdMob
+
+Debug builds use Google's test app and banner IDs. Before production:
+1. Register Whispers in AdMob.
+2. Create an AdMob App ID and banner ad unit.
+3. Create applicable privacy messages under AdMob Privacy & Messaging.
+4. Add GitHub secrets `ADMOB_APP_ID` and `ADMOB_BANNER_ID`.
+
+Google Mobile Ads SDK and UMP are integrated. The app requests consent information on launch and initializes ads only when the UMP flow permits it. Test IDs are used in debug builds.
+
+## Play release
+
+Create and back up your own upload keystore. Do not commit it to GitHub. Add repository secrets:
+- `SIGNING_KEYSTORE_BASE64`
+- `SIGNING_KEY_ALIAS`
+- `SIGNING_STORE_PASSWORD`
+- `SIGNING_KEY_PASSWORD`
+- `WHISPERS_API_BASE_URL`
+- `ADMOB_APP_ID`
+- `ADMOB_BANNER_ID`
+
+Then run the **Build Whispers Play AAB** workflow. It refuses to build a release if required values are missing.
+
+## Build locally
+
+JDK 17, Android SDK Platform 36 and Gradle 8.11.1.
+
+Debug APK: `gradle :app:assembleDebug`  
+Play bundle: after configuring the release values, `gradle :app:bundleRelease`.
+
+## Privacy policy
+
+A draft is in `docs/privacy-policy.html`. Replace the contact placeholder, publish it at a stable public HTTPS URL and use that URL in Play Console and AdMob. Complete the Play Console Data safety form accurately after checking SDK disclosures.
+
+## Current limitations
+
+- Free data tier: up to 12 competitions, subject to the provider's coverage.
+- No official team or competition crests are included.
+- Live-score availability is not included in the free plan.
+- Google Play and AdMob approval are not guaranteed.

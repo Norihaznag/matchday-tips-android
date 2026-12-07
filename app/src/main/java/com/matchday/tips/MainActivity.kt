@@ -256,7 +256,9 @@ private fun MatchdayApp(
             }
         }
 
-        selected?.let { tip ->
+        val selectedTip = selected
+        if (selectedTip != null) {
+            val tip = selectedTip
             ModalBottomSheet(
                 onDismissRequest = { selected = null },
                 containerColor = surface,

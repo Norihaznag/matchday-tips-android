@@ -43,8 +43,8 @@ object TipsRepository {
         runCatching {
             val document = Jsoup.connect(URL)
                 .userAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
-                .timeout(20_000)
-                .maxBodySize(4 * 1024 * 1024)
+                .timeout(7_000)
+                .maxBodySize(1_500_000)
                 .followRedirects(true)
                 .get()
             parse(document)

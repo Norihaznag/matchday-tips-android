@@ -1,0 +1,1 @@
+Build trigger for the complete Matchday 3.0 source snapshot. Includes the revised prediction-first UI, match card parser, team crest extraction, image caching, and Java 17 compatibility.

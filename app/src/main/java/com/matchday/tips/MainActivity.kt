@@ -1,10 +1,9 @@
 package com.matchday.tips
 
 import android.os.Bundle
+import android.graphics.Color as AndroidColor
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -17,8 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -28,34 +25,39 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
-import coil.compose.SubcomposeAsyncImageContent
+import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Accent = Color(0xFF146B4D)
-private val Paper = Color(0xFFFAFAF8)
-private val Quiet = Color(0xFF777D79)
-private val Hairline = Color(0xFFE8EAE6)
+private val Background = Color(0xFF08090B)
+private val SurfaceDark = Color(0xFF17191D)
+private val Elevated = Color(0xFF24272D)
+private val PrimaryText = Color(0xFFF5F6F8)
+private val SecondaryText = Color(0xFF9298A2)
+private val AccentMint = Color(0xFFA5E5C5)
+private val Separator = Color(0xFF292D33)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = AndroidColor.rgb(8, 9, 11)
+        window.navigationBarColor = AndroidColor.rgb(8, 9, 11)
+        window.decorView.systemUiVisibility = 0
         val prefs = getSharedPreferences("matchday", MODE_PRIVATE)
         setContent {
             MatchdayApp(
                 cachedJson = prefs.getString("cached_tips_v2", null),
                 onCache = { prefs.edit().putString("cached_tips_v2", it).apply() },
-                savedIds = prefs.getStringSet("saved_ids", emptySet()) ?: emptySet(),
-                onSaveIds = { prefs.edit().putStringSet("saved_ids", it).apply() }
+                initialSaved = prefs.getStringSet("saved_ids", emptySet()) ?: emptySet(),
+                onSavedChange = { prefs.edit().putStringSet("saved_ids", it).apply() }
             )
         }
     }
@@ -66,188 +68,172 @@ class MainActivity : ComponentActivity() {
 private fun MatchdayApp(
     cachedJson: String?,
     onCache: (String) -> Unit,
-    savedIds: Set<String>,
-    onSaveIds: (Set<String>) -> Unit
+    initialSaved: Set<String>,
+    onSavedChange: (Set<String>) -> Unit
 ) {
-    var dark by remember { mutableStateOf(false) }
     var matches by remember { mutableStateOf(TipsRepository.decode(cachedJson.orEmpty())) }
-    var saved by remember { mutableStateOf(savedIds) }
-    var filter by remember { mutableStateOf("Today") }
-    var query by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf(initialSaved) }
+    var selectedTab by remember { mutableStateOf("Today") }
     var searchOpen by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<MatchTip?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var updatedAt by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var selectedMatch by remember { mutableStateOf<MatchTip?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var updated by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
-    val bg = if (dark) Color(0xFF101512) else Paper
-    val surface = if (dark) Color(0xFF191F1B) else Color.White
-    val ink = if (dark) Color(0xFFF1F4F0) else Color(0xFF161C18)
-    val muted = if (dark) Color(0xFFA3ACA6) else Quiet
-    val line = if (dark) Color(0xFF303832) else Hairline
-    val green = if (dark) Color(0xFF8DC9A7) else Accent
-
     fun refresh() {
+        if (refreshing) return
         scope.launch {
-            loading = true
-            error = null
+            refreshing = true
             val result = TipsRepository.fetch()
             if (result.isSuccess) {
-                matches = result.getOrDefault(emptyList())
-                onCache(TipsRepository.encode(matches))
-                updatedAt = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                if (matches.isEmpty()) error = "No predictions were found on the source page."
+                val fresh = result.getOrDefault(emptyList())
+                if (fresh.isNotEmpty()) {
+                    matches = fresh
+                    onCache(TipsRepository.encode(fresh))
+                    updated = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                    if (selectedTab == "Today" && fresh.none { it.isToday }) selectedTab = "Upcoming"
+                    message = ""
+                } else if (matches.isEmpty()) {
+                    message = "No predictions are available right now."
+                }
             } else {
-                error = if (matches.isEmpty()) "Couldn't load predictions. Check your connection."
-                    else "Refresh failed. Showing the last saved predictions."
+                message = if (matches.isEmpty()) "Couldn't connect. Try again."
+                else "Offline · showing saved predictions"
             }
-            loading = false
+            refreshing = false
         }
     }
 
     LaunchedEffect(Unit) {
-        if (matches.isEmpty()) refresh()
-        else updatedAt = "Saved"
-    }
-    LaunchedEffect(matches) {
-        if (matches.isNotEmpty() && filter == "Today" && matches.none { it.isToday }) filter = "Upcoming"
+        if (matches.isNotEmpty()) {
+            updated = "Saved"
+            if (matches.none { it.isToday }) selectedTab = "Upcoming"
+        }
+        refresh()
     }
 
-    val visible = matches.filter { tip ->
-        val inFilter = when (filter) {
-            "Saved" -> saved.contains(tip.id)
-            "Upcoming" -> tip.isUpcoming && !tip.isToday
-            else -> tip.isToday
+    val visible = remember(matches, saved, selectedTab, query) {
+        matches.filter { item ->
+            val inTab = when (selectedTab) {
+                "Saved" -> saved.contains(item.id)
+                "Upcoming" -> item.isUpcoming && !item.isToday
+                else -> item.isToday
+            }
+            inTab && (query.isBlank() ||
+                item.home.contains(query, true) || item.away.contains(query, true) ||
+                item.league.contains(query, true) || item.prediction.contains(query, true))
         }
-        inFilter && (query.isBlank() ||
-            tip.home.contains(query, true) || tip.away.contains(query, true) ||
-            tip.league.contains(query, true) || tip.prediction.contains(query, true))
     }
 
     MaterialTheme(
-        colorScheme = if (dark) darkColorScheme(primary = green, background = bg, surface = surface)
-        else lightColorScheme(primary = green, background = bg, surface = surface)
+        colorScheme = darkColorScheme(
+            primary = AccentMint, onPrimary = Background,
+            background = Background, onBackground = PrimaryText,
+            surface = SurfaceDark, onSurface = PrimaryText,
+            secondary = SecondaryText
+        )
     ) {
-        Scaffold(containerColor = bg) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
+        Scaffold(containerColor = Background, contentWindowInsets = WindowInsets(0)) { scaffoldPadding ->
+            Column(Modifier.fillMaxSize().padding(scaffoldPadding).statusBarsPadding()) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 22.dp, end = 14.dp, top = 9.dp, bottom = 14.dp),
+                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 10.dp, bottom = 18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("matchday", color = ink, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.1).sp)
-                        Text(
-                            SimpleDateFormat("EEEE  ·  d MMMM", Locale.getDefault()).format(Date()).uppercase(),
-                            color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp
-                        )
+                        Text("MATCHDAY", color = SecondaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp)
+                        Text("Picks", color = PrimaryText, fontSize = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.4).sp)
+                        Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()), color = SecondaryText, fontSize = 13.sp)
                     }
-                    if (loading) CircularProgressIndicator(Modifier.size(19.dp), strokeWidth = 2.dp, color = green)
-                    else IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "Refresh predictions", tint = muted) }
-                    IconButton(onClick = { dark = !dark }) {
-                        Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, "Change appearance", tint = muted)
+                    IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }, modifier = Modifier.size(43.dp)) {
+                        Icon(if (searchOpen) Icons.Default.Close else Icons.Default.Search, "Search", tint = PrimaryText, modifier = Modifier.size(22.dp))
                     }
-                }
-
-                Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.Bottom) {
-                    Text("Predictions", color = ink, fontSize = 31.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.1).sp, modifier = Modifier.weight(1f))
-                    Text("${visible.size}", color = green, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 5.dp))
-                }
-
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf("Today", "Upcoming", "Saved").forEach { tab ->
-                        val active = filter == tab
-                        Column(Modifier.clickable { filter = tab }.padding(end = 23.dp, top = 4.dp)) {
-                            Text(tab, color = if (active) ink else muted, fontSize = 14.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
-                            Spacer(Modifier.height(7.dp))
-                            Box(Modifier.width(22.dp).height(2.dp).clip(CircleShape).background(if (active) green else Color.Transparent))
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }, modifier = Modifier.size(34.dp)) {
-                        Icon(if (searchOpen) Icons.Default.Close else Icons.Default.Search, "Search", tint = muted)
+                    IconButton(onClick = { refresh() }, enabled = !refreshing, modifier = Modifier.size(43.dp)) {
+                        if (refreshing) CircularProgressIndicator(Modifier.size(18.dp), color = AccentMint, strokeWidth = 2.dp)
+                        else Icon(Icons.Default.Refresh, "Refresh", tint = PrimaryText, modifier = Modifier.size(21.dp))
                     }
                 }
 
-                AnimatedVisibility(visible = searchOpen) {
+                if (searchOpen) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 3.dp)
-                            .clip(RoundedCornerShape(12.dp)).background(surface).padding(horizontal = 13.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 14.dp)
+                            .clip(RoundedCornerShape(14.dp)).background(SurfaceDark)
+                            .padding(horizontal = 15.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            textStyle = androidx.compose.ui.text.TextStyle(color = ink, fontSize = 15.sp),
+                            value = query, onValueChange = { query = it },
+                            modifier = Modifier.weight(1f), singleLine = true,
+                            textStyle = TextStyle(color = PrimaryText, fontSize = 16.sp),
                             decorationBox = { inner ->
-                                if (query.isEmpty()) Text("Find a team or prediction", color = muted, fontSize = 15.sp)
+                                if (query.isEmpty()) Text("Search teams or predictions", color = SecondaryText, fontSize = 16.sp)
                                 inner()
                             }
                         )
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.Close, "Clear", tint = muted, modifier = Modifier.size(16.dp))
-                            }
+                    }
+                }
+
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 12.dp)
+                        .clip(RoundedCornerShape(13.dp)).background(SurfaceDark).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    listOf("Today", "Upcoming", "Saved").forEach { tab ->
+                        val active = selectedTab == tab
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                .background(if (active) Elevated else Color.Transparent)
+                                .clickable { selectedTab = tab }.padding(vertical = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(tab, color = if (active) PrimaryText else SecondaryText, fontSize = 13.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
                         }
                     }
                 }
 
-                if (updatedAt.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        if (updatedAt == "Saved") "Showing saved results" else "UPDATED $updatedAt",
-                        color = muted, fontSize = 9.sp, letterSpacing = 1.3.sp,
-                        modifier = Modifier.padding(start = 22.dp, bottom = 8.dp)
+                        when (selectedTab) { "Upcoming" -> "COMING UP"; "Saved" -> "SAVED PREDICTIONS"; else -> "TODAY'S PREDICTIONS" },
+                        color = SecondaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.5.sp, modifier = Modifier.weight(1f)
                     )
+                    Text("${visible.size}", color = AccentMint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    if (updated.isNotBlank()) Text("  ·  $updated", color = SecondaryText, fontSize = 10.sp)
                 }
 
-                if (error != null) {
-                    TextButton(onClick = { refresh() }, modifier = Modifier.align(Alignment.Start).padding(start = 14.dp)) {
-                        Text(error.orEmpty(), color = muted, fontSize = 12.sp)
-                        Text("  Retry", color = green, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                if (visible.isEmpty() && !loading) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (visible.isEmpty() && !refreshing) {
+                    Box(Modifier.fillMaxSize().padding(26.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 when {
-                                    matches.isEmpty() -> "No predictions available"
-                                    filter == "Saved" -> "Nothing saved yet"
-                                    else -> "No matches here"
+                                    selectedTab == "Saved" -> "No saved picks"
+                                    matches.isEmpty() -> "Predictions unavailable"
+                                    else -> "No picks right now"
                                 },
-                                color = ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold
+                                color = PrimaryText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold
                             )
-                            Spacer(Modifier.height(5.dp))
-                            Text(
-                                when {
-                                    matches.isEmpty() -> "Pull to refresh or try again."
-                                    filter == "Saved" -> "Bookmark a prediction to keep it close."
-                                    else -> "Try another day or clear your search."
-                                },
-                                color = muted, fontSize = 13.sp
-                            )
+                            Spacer(Modifier.height(7.dp))
+                            Text(message.ifBlank { if (selectedTab == "Saved") "Bookmark a prediction to keep it here." else "Check again for the latest tips." }, color = SecondaryText, fontSize = 14.sp)
+                            if (matches.isEmpty()) TextButton(onClick = { refresh() }) { Text("Try again", color = AccentMint) }
                         }
                     }
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 2.dp, bottom = 28.dp)
+                        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 26.dp)
                     ) {
-                        items(visible, key = { it.id }) { tip ->
+                        items(visible, key = { it.id }, contentType = { "pick" }) { item ->
                             PredictionRow(
-                                tip = tip,
-                                saved = saved.contains(tip.id),
-                                dark = dark,
-                                onClick = { selected = tip },
+                                item = item,
+                                saved = saved.contains(item.id),
+                                onOpen = { selectedMatch = item },
                                 onSave = {
-                                    saved = if (saved.contains(tip.id)) saved - tip.id else saved + tip.id
-                                    onSaveIds(saved)
+                                    saved = if (saved.contains(item.id)) saved - item.id else saved + item.id
+                                    onSavedChange(saved)
                                 }
                             )
                         }
@@ -256,33 +242,30 @@ private fun MatchdayApp(
             }
         }
 
-        val selectedTip = selected
-        if (selectedTip != null) {
-            val tip = selectedTip
+        val detail = selectedMatch
+        if (detail != null) {
             ModalBottomSheet(
-                onDismissRequest = { selected = null },
-                containerColor = surface,
-                contentColor = ink,
-                dragHandle = { BottomSheetDefaults.DragHandle(color = muted.copy(alpha = .45f)) }
+                onDismissRequest = { selectedMatch = null },
+                containerColor = SurfaceDark, contentColor = PrimaryText,
+                scrimColor = Color.Black.copy(alpha = 0.68f),
+                dragHandle = { BottomSheetDefaults.DragHandle(color = SecondaryText.copy(alpha = 0.45f)) }
             ) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp)) {
-                    Text(tip.league.uppercase(), color = green, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 25.dp).padding(bottom = 35.dp)) {
+                    Text(detail.league.uppercase(), color = AccentMint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
                     Spacer(Modifier.height(12.dp))
-                    TeamPair(tip, ink, dark, large = true)
-                    Spacer(Modifier.height(23.dp))
-                    Text("PREDICTION", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text(tip.prediction, color = ink, fontSize = 23.sp, fontWeight = FontWeight.Bold, lineHeight = 29.sp)
-                    if (tip.hotTip.isNotBlank() && tip.hotTip != tip.prediction) {
-                        Spacer(Modifier.height(20.dp))
-                        Text("ALSO WORTH A LOOK", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                        Text(tip.hotTip, color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 5.dp))
+                    Text("${detail.home}  v  ${detail.away}", color = PrimaryText, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 31.sp)
+                    Text(listOf(detail.date, detail.kickoff).filter { it.isNotBlank() }.joinToString("  ·  "), color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                    Spacer(Modifier.height(28.dp))
+                    Text("PREDICTION", color = SecondaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                    Text(detail.prediction, color = AccentMint, fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp, modifier = Modifier.padding(top = 8.dp))
+                    if (detail.hotTip.isNotBlank() && detail.hotTip != detail.prediction) {
+                        Spacer(Modifier.height(24.dp))
+                        Text("HOT TIP", color = SecondaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                        Text(detail.hotTip, color = PrimaryText, fontSize = 17.sp, modifier = Modifier.padding(top = 7.dp))
                     }
-                    tip.otherTips.forEach { market ->
-                        Text(market, color = ink, fontSize = 14.sp, modifier = Modifier.padding(top = 11.dp))
-                    }
-                    Spacer(Modifier.height(20.dp))
-                    Text("Source: Football Whispers", color = muted, fontSize = 10.sp)
+                    detail.otherTips.forEach { Text(it, color = PrimaryText, fontSize = 15.sp, modifier = Modifier.padding(top = 12.dp)) }
+                    Spacer(Modifier.height(25.dp))
+                    Text("Source: Football Whispers", color = SecondaryText, fontSize = 11.sp)
                 }
             }
         }
@@ -290,71 +273,35 @@ private fun MatchdayApp(
 }
 
 @Composable
-private fun PredictionRow(tip: MatchTip, saved: Boolean, dark: Boolean, onClick: () -> Unit, onSave: () -> Unit) {
-    val ink = if (dark) Color(0xFFF1F4F0) else Color(0xFF161C18)
-    val muted = if (dark) Color(0xFFA3ACA6) else Quiet
-    val green = if (dark) Color(0xFF8DC9A7) else Accent
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).animateContentSize().padding(top = 15.dp, bottom = 15.dp)) {
+private fun PredictionRow(item: MatchTip, saved: Boolean, onOpen: () -> Unit, onSave: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(top = 18.dp, bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tip.league.uppercase(), color = green, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.25.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOf(tip.date, tip.kickoff).filter { it.isNotBlank() }.joinToString("  ·  "), color = muted, fontSize = 10.sp)
-            Spacer(Modifier.width(4.dp))
-            IconButton(onClick = onSave, modifier = Modifier.size(30.dp)) {
-                Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "Save prediction", tint = if (saved) green else muted, modifier = Modifier.size(17.dp))
+            Text(item.league.uppercase(), color = SecondaryText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOf(item.date, item.kickoff).filter { it.isNotBlank() }.joinToString("  ·  "), color = SecondaryText, fontSize = 11.sp)
+            IconButton(onClick = onSave, modifier = Modifier.size(34.dp)) {
+                Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "Save pick", tint = if (saved) AccentMint else SecondaryText, modifier = Modifier.size(18.dp))
             }
         }
-        Spacer(Modifier.height(12.dp))
-        TeamPair(tip, ink, dark)
-        Spacer(Modifier.height(15.dp))
-        Text("PREDICTION", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-        Spacer(Modifier.height(3.dp))
-        Text(tip.prediction, color = ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 25.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(15.dp))
-        HorizontalDivider(color = if (dark) Color(0xFF303832) else Hairline, thickness = 1.dp)
-    }
-}
-
-@Composable
-private fun TeamPair(tip: MatchTip, ink: Color, dark: Boolean, large: Boolean = false) {
-    val size = if (large) 54.dp else 42.dp
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TeamBlock(tip.home, tip.homeLogo, ink, size, Modifier.weight(1f), TextAlign.Start)
-        Text("vs", color = if (dark) Color(0xFF828D85) else Color(0xFF9AA19B), fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp))
-        TeamBlock(tip.away, tip.awayLogo, ink, size, Modifier.weight(1f), TextAlign.End)
-    }
-}
-
-@Composable
-private fun TeamBlock(name: String, logo: String, ink: Color, size: Dp, modifier: Modifier, align: TextAlign) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (align == TextAlign.End) Arrangement.End else Arrangement.Start) {
-        if (align == TextAlign.Start) {
-            TeamBadge(name, logo, size)
-            Spacer(Modifier.width(9.dp))
+        Text(item.prediction, color = AccentMint, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, bottom = 13.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Crest(item.home, item.homeLogo, 30.dp)
+            Text(item.home, color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            Text("vs", color = SecondaryText, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 9.dp))
+            Text(item.away, color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Crest(item.away, item.awayLogo, 30.dp, Modifier.padding(start = 8.dp))
         }
-        Text(name, color = ink, fontSize = if (size > 45.dp) 16.sp else 14.sp, fontWeight = FontWeight.SemiBold, textAlign = align, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (align == TextAlign.End) {
-            Spacer(Modifier.width(9.dp))
-            TeamBadge(name, logo, size)
-        }
+        Spacer(Modifier.height(17.dp))
+        HorizontalDivider(color = Separator, thickness = 0.7.dp)
     }
 }
 
 @Composable
-private fun TeamBadge(name: String, logo: String, size: Dp) {
-    val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-    Box(Modifier.size(size).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-        if (logo.isBlank()) {
-            Text(initial, color = Accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+private fun Crest(name: String, url: String, size: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).clip(CircleShape).background(Elevated), contentAlignment = Alignment.Center) {
+        if (url.isBlank()) {
+            Text(name.firstOrNull()?.uppercaseChar()?.toString() ?: "?", color = AccentMint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         } else {
-            SubcomposeAsyncImage(
-                model = logo,
-                contentDescription = "$name crest",
-                modifier = Modifier.fillMaxSize().padding(4.dp),
-                contentScale = ContentScale.Fit
-            ) {
-                if (painter.state is coil.compose.AsyncImagePainter.State.Success) SubcomposeAsyncImageContent()
-                else Text(initial, color = Accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            }
+            AsyncImage(model = url, contentDescription = "$name crest", modifier = Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit)
         }
     }
 }

@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: matchday-android-build
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest

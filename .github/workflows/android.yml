@@ -1,3 +1,4 @@
+# Matchday build workflow (uses latest main so queued builds cannot target stale UI)
 name: Build Android APK
 on:
   workflow_dispatch:

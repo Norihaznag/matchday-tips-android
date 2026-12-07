@@ -3,9 +3,11 @@ package com.matchday.tips
 import android.os.Bundle
 import android.graphics.Color as AndroidColor
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,9 +17,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,7 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,32 +40,45 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val AppBackground = Color(0xFF070A09)
-private val CardBackground = Color(0xFF101713)
-private val CardBorder = Color(0xFF1E3027)
-private val PrimaryText = Color(0xFFF4F7F4)
-private val SecondaryText = Color(0xFF99A69E)
-private val AccentGreen = Color(0xFF55D99A)
-private val AccentMint = Color(0xFF9AF0C2)
-private val PredictionStart = Color(0xFF0D6044)
-private val PredictionEnd = Color(0xFF0D4938)
+private val AppBackground = Color(0xFF080812)
+private val PrimaryText = Color(0xFFF7F5FC)
+private val SecondaryText = Color(0xFFA5A0B8)
+private val Purple = Color(0xFFB46BFF)
+private val DividerColor = Color(0xFF292439)
+private val AccentGradient = Brush.horizontalGradient(listOf(Color(0xFF742AE0), Color(0xFF9C45D9)))
+private val PredictionGradient = Brush.horizontalGradient(listOf(Color(0xFF351A68), Color(0xFF51217C), Color(0xFF3E2B8D)))
+private val Inter = FontFamily(
+    Font(R.font.inter_variable, FontWeight.Normal),
+    Font(R.font.inter_variable, FontWeight.Medium),
+    Font(R.font.inter_variable, FontWeight.SemiBold),
+    Font(R.font.inter_variable, FontWeight.Bold),
+    Font(R.font.inter_variable, FontWeight.ExtraBold)
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = AndroidColor.rgb(7, 10, 9)
-        window.navigationBarColor = AndroidColor.rgb(7, 10, 9)
+        window.statusBarColor = AndroidColor.rgb(8, 8, 18)
+        window.navigationBarColor = AndroidColor.rgb(8, 8, 18)
         window.decorView.systemUiVisibility = 0
         val prefs = getSharedPreferences("matchday", MODE_PRIVATE)
         setContent {
             MatchdayApp(
-                cachedJson = prefs.getString("cached_tips_v2", null),
-                onCache = { prefs.edit().putString("cached_tips_v2", it).apply() }
+                cachedJson = prefs.getString("cached_tips_v3", null),
+                lastFetchMs = prefs.getLong("last_fetch_v3", 0L),
+                onCache = { json, fetchedAt ->
+                    prefs.edit()
+                        .putString("cached_tips_v3", json)
+                        .putLong("last_fetch_v3", fetchedAt)
+                        .apply()
+                }
             )
         }
     }
@@ -66,209 +86,216 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MatchdayApp(cachedJson: String?, onCache: (String) -> Unit) {
+private fun MatchdayApp(
+    cachedJson: String?,
+    lastFetchMs: Long,
+    onCache: (String, Long) -> Unit
+) {
     var matches by remember { mutableStateOf(TipsRepository.decode(cachedJson.orEmpty())) }
     var selectedLeague by remember { mutableStateOf("All") }
     var dayFilter by remember { mutableStateOf("Today") }
     var dayMenuOpen by remember { mutableStateOf(false) }
-    var moreLeaguesOpen by remember { mutableStateOf(false) }
-    var refreshing by remember { mutableStateOf(false) }
+    var selectedMatch by remember { mutableStateOf<MatchTip?>(null) }
+    var isRefreshing by remember { mutableStateOf(false) }
+    var lastUpdated by remember { mutableLongStateOf(lastFetchMs) }
     var statusMessage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
-    fun refresh() {
-        if (refreshing) return
+    fun refresh(force: Boolean = false) {
+        if (isRefreshing) return
+        val now = System.currentTimeMillis()
+        if (!force && matches.isNotEmpty() && now - lastUpdated < 10 * 60 * 1000L) return
         scope.launch {
-            refreshing = true
+            isRefreshing = true
             val result = TipsRepository.fetch()
             if (result.isSuccess) {
-                val latest = result.getOrDefault(emptyList())
-                if (latest.isNotEmpty()) {
-                    matches = latest
-                    onCache(TipsRepository.encode(latest))
+                val fresh = result.getOrDefault(emptyList())
+                if (fresh.isNotEmpty()) {
+                    matches = fresh
+                    lastUpdated = System.currentTimeMillis()
+                    onCache(TipsRepository.encode(fresh), lastUpdated)
                     statusMessage = ""
                 } else if (matches.isEmpty()) {
-                    statusMessage = "No predictions available."
+                    statusMessage = "No predictions are available right now."
                 }
             } else if (matches.isEmpty()) {
-                statusMessage = "Couldn't load predictions. Check your connection."
+                statusMessage = "Couldn't connect. Check your connection and try again."
             } else {
                 statusMessage = "Offline · showing saved predictions"
             }
-            refreshing = false
+            isRefreshing = false
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        if (matches.isEmpty() || System.currentTimeMillis() - lastUpdated >= 10 * 60 * 1000L) {
+            refresh(force = matches.isEmpty())
+        }
+    }
 
-    val leagueOptions = remember(matches) {
+    val leagues = remember(matches) {
         matches.asSequence()
             .filter { it.league.isNotBlank() && !it.league.equals("Other", true) && !it.league.equals("Football", true) }
-            .groupBy { it.league.trim() }
-            .map { (name, tips) -> LeagueOption(name, tips.firstOrNull { it.leagueLogo.isNotBlank() }?.leagueLogo.orEmpty()) }
-            .sortedBy { it.name.lowercase(Locale.ROOT) }
-    }
-    LaunchedEffect(leagueOptions) {
-        if (selectedLeague != "All" && leagueOptions.none { it.name == selectedLeague }) selectedLeague = "All"
+            .distinctBy { it.league.trim().lowercase(Locale.ROOT) }
+            .map { LeagueOption(it.league.trim(), it.leagueLogo) }
+            .toList()
     }
 
-    val filtered = remember(matches, selectedLeague, dayFilter) {
+    LaunchedEffect(leagues) {
+        if (selectedLeague != "All" && leagues.none { it.name.equals(selectedLeague, true) }) {
+            selectedLeague = "All"
+        }
+    }
+
+    val visibleMatches = remember(matches, selectedLeague, dayFilter) {
         matches.asSequence()
-            .filter { tip ->
-                val dayMatch = if (dayFilter == "Today") tip.isToday else tip.isUpcoming && !tip.isToday
-                val leagueMatch = selectedLeague == "All" || tip.league.equals(selectedLeague, true)
-                dayMatch && leagueMatch
+            .filter { match ->
+                val dayMatches = if (dayFilter == "Today") match.isToday else match.isUpcoming && !match.isToday
+                val leagueMatches = selectedLeague == "All" || match.league.equals(selectedLeague, true)
+                dayMatches && leagueMatches
             }
             .sortedWith(compareBy<MatchTip> { it.kickoff.ifBlank { "99:99" } }.thenBy { it.home })
             .toList()
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = AccentGreen, onPrimary = AppBackground,
-        background = AppBackground, onBackground = PrimaryText,
-        surface = CardBackground, onSurface = PrimaryText,
-        secondary = SecondaryText
-    )) {
+    val detail = selectedMatch
+    if (detail != null) {
+        MatchDetailScreen(detail) { selectedMatch = null }
+        return
+    }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Purple,
+            onPrimary = AppBackground,
+            background = AppBackground,
+            onBackground = PrimaryText,
+            surface = AppBackground,
+            onSurface = PrimaryText,
+            secondary = SecondaryText
+        )
+    ) {
         Scaffold(
             containerColor = AppBackground,
             contentWindowInsets = WindowInsets(0, 0, 0, 0)
         ) { padding ->
             Column(
-                Modifier.fillMaxSize().padding(padding).statusBarsPadding().navigationBarsPadding()
+                Modifier.fillMaxSize()
+                    .padding(padding)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
             ) {
-                // League strip: All + real competition marks, with overflow in the plus menu.
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 13.dp, bottom = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(13.dp),
+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    item(key = "all_leagues") {
-                        AllLeaguePill(selected = selectedLeague == "All") { selectedLeague = "All" }
+                    item(key = "all") {
+                        LeagueFilter("All", "", selectedLeague == "All") { selectedLeague = "All" }
                     }
-                    items(leagueOptions.take(5), key = { it.name }) { league ->
-                        LeagueMark(
-                            league = league,
-                            selected = selectedLeague == league.name,
-                            onClick = { selectedLeague = league.name }
-                        )
-                    }
-                    if (leagueOptions.size > 5) {
-                        item(key = "more_leagues") {
-                            Box {
-                                Box(
-                                    Modifier.size(47.dp).clip(CircleShape)
-                                        .background(Color(0xFF111A15))
-                                        .border(1.dp, Color(0xFF26352D), CircleShape)
-                                        .clickable { moreLeaguesOpen = true },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = "More leagues", tint = PrimaryText, modifier = Modifier.size(22.dp))
-                                }
-                                DropdownMenu(
-                                    expanded = moreLeaguesOpen,
-                                    onDismissRequest = { moreLeaguesOpen = false },
-                                    containerColor = CardBackground
-                                ) {
-                                    leagueOptions.drop(5).forEach { league ->
-                                        DropdownMenuItem(
-                                            text = { Text(league.name, color = PrimaryText) },
-                                            onClick = { selectedLeague = league.name; moreLeaguesOpen = false }
-                                        )
-                                    }
-                                }
-                            }
+                    items(leagues, key = { it.name }) { league ->
+                        LeagueFilter(league.name, league.logoUrl, selectedLeague.equals(league.name, true)) {
+                            selectedLeague = league.name
                         }
                     }
                 }
 
-                // Compact title and simple date selector, just like the approved visual.
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 21.dp, end = 20.dp, top = 12.dp, bottom = 14.dp),
+                    Modifier.fillMaxWidth()
+                        .padding(start = 22.dp, end = 20.dp, top = 8.dp, bottom = 15.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "Predictions",
+                            "Today's predictions",
                             color = PrimaryText,
-                            fontSize = 25.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.7).sp
+                            fontFamily = Inter,
+                            fontSize = 27.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.9).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            SimpleDateFormat("EEE, d MMM", Locale.UK).format(Date()),
+                            SimpleDateFormat("EEEE, d MMMM", Locale.UK).format(Date()),
                             color = SecondaryText,
+                            fontFamily = Inter,
                             fontSize = 13.sp,
-                            modifier = Modifier.padding(top = 2.dp)
+                            modifier = Modifier.padding(top = 3.dp)
                         )
                     }
                     Box {
                         Row(
-                            Modifier.clip(RoundedCornerShape(30.dp))
-                                .background(Color(0xFF111A15))
+                            Modifier.clip(RoundedCornerShape(24.dp))
+                                .background(Color(0xFF171326))
                                 .clickable { dayMenuOpen = true }
-                                .padding(horizontal = 13.dp, vertical = 9.dp),
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(Modifier.size(7.dp).clip(CircleShape).background(AccentGreen))
-                            Spacer(Modifier.width(8.dp))
-                            Text(dayFilter, color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text("⌄", color = SecondaryText, fontSize = 15.sp, modifier = Modifier.padding(start = 5.dp))
+                            Text(dayFilter, color = PrimaryText, fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("⌄", color = SecondaryText, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
                         }
                         DropdownMenu(
                             expanded = dayMenuOpen,
                             onDismissRequest = { dayMenuOpen = false },
-                            containerColor = CardBackground
+                            containerColor = Color(0xFF171326)
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Today", color = PrimaryText) },
+                                text = { Text("Today", color = PrimaryText, fontFamily = Inter) },
                                 onClick = { dayFilter = "Today"; dayMenuOpen = false }
                             )
                             DropdownMenuItem(
-                                text = { Text("Upcoming", color = PrimaryText) },
+                                text = { Text("Upcoming", color = PrimaryText, fontFamily = Inter) },
                                 onClick = { dayFilter = "Upcoming"; dayMenuOpen = false }
                             )
                         }
                     }
+                    Spacer(Modifier.width(9.dp))
+                    Box(
+                        Modifier.size(38.dp).clip(CircleShape)
+                            .clickable(enabled = !isRefreshing) { refresh(force = true) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isRefreshing) {
+                            CircularProgressIndicator(Modifier.size(18.dp), color = Purple, strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh predictions", tint = SecondaryText, modifier = Modifier.size(21.dp))
+                        }
+                    }
                 }
 
-                if (refreshing && matches.isEmpty()) {
-                    LinearProgressIndicator(
-                        Modifier.fillMaxWidth().padding(horizontal = 22.dp),
-                        color = AccentGreen,
-                        trackColor = CardBackground
-                    )
-                }
-
-                if (filtered.isEmpty()) {
-                    Box(Modifier.fillMaxSize().padding(26.dp), contentAlignment = Alignment.Center) {
+                if (visibleMatches.isEmpty()) {
+                    Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 when {
-                                    matches.isEmpty() -> "No predictions available"
+                                    matches.isEmpty() -> "Predictions unavailable"
                                     selectedLeague != "All" -> "No picks in this league"
                                     else -> "No matches for this day"
                                 },
                                 color = PrimaryText,
+                                fontFamily = Inter,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center
                             )
                             if (statusMessage.isNotBlank()) {
-                                Text(statusMessage, color = SecondaryText, fontSize = 13.sp,
+                                Text(statusMessage, color = SecondaryText, fontFamily = Inter, fontSize = 13.sp,
                                     textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
                             }
-                            if (matches.isEmpty()) TextButton(onClick = { refresh() }) { Text("Try again", color = AccentGreen) }
+                            if (matches.isEmpty()) TextButton(onClick = { refresh(force = true) }) {
+                                Text("Try again", color = Purple, fontFamily = Inter)
+                            }
                         }
                     }
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 5.dp, bottom = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 1.dp, bottom = 22.dp)
                     ) {
-                        items(filtered, key = { it.id }, contentType = { "match" }) { tip ->
-                            MatchPrediction(tip)
+                        items(visibleMatches, key = { it.id }, contentType = { "match" }) { match ->
+                            MatchEditorialRow(match) { selectedMatch = match }
                         }
                     }
                 }
@@ -277,167 +304,229 @@ private fun MatchdayApp(cachedJson: String?, onCache: (String) -> Unit) {
     }
 }
 
-private data class LeagueOption(val name: String, val logo: String)
+private data class LeagueOption(val name: String, val logoUrl: String)
 
 @Composable
-private fun AllLeaguePill(selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.width(72.dp).height(47.dp).clip(RoundedCornerShape(24.dp))
-            .background(if (selected) Brush.horizontalGradient(listOf(Color(0xFF087A4C), Color(0xFF11A77C))) else Brush.horizontalGradient(listOf(Color(0xFF111A15), Color(0xFF111A15))))
-            .border(1.dp, if (selected) AccentGreen else Color(0xFF26352D), RoundedCornerShape(24.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text("All", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun LeagueMark(league: LeagueOption, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.size(47.dp).clip(CircleShape)
-            .background(if (selected) Color(0xFF123C2C) else Color(0xFF111A15))
-            .border(1.dp, if (selected) AccentGreen else Color(0xFF26352D), CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        if (league.logo.isNotBlank()) {
-            AsyncImage(
-                model = league.logo,
-                contentDescription = league.name,
-                modifier = Modifier.fillMaxSize().padding(7.dp),
-                contentScale = ContentScale.Fit
-            )
-        } else {
-            Text(
-                leagueAbbreviation(league.name),
-                color = if (selected) AccentMint else Color(0xFFBBC7BF),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-private fun leagueAbbreviation(value: String): String = when {
-    value.contains("Premier", true) -> "PL"
-    value.contains("Serie A", true) -> "SA"
-    value.contains("La Liga", true) -> "LL"
-    value.contains("Bundesliga", true) -> "BL"
-    value.contains("Ligue 1", true) -> "L1"
-    value.contains("Champions", true) -> "UCL"
-    value.contains("Europa", true) -> "UEL"
-    value.contains("Conference", true) -> "UECL"
-    value.contains("FA Cup", true) -> "FAC"
-    else -> value.split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.toString() }.joinToString("").uppercase()
-}
-
-@Composable
-private fun MatchPrediction(item: MatchTip) {
+private fun LeagueFilter(name: String, logoUrl: String, selected: Boolean, onClick: () -> Unit) {
+    val drawable = leagueDrawable(name)
     Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(21.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF111C16), Color(0xFF0D1411), Color(0xFF101713))))
-            .border(1.dp, CardBorder, RoundedCornerShape(21.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+        Modifier.widthIn(min = 52.dp, max = 100.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(if (selected) Color(0xFF24143D) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (item.leagueLogo.isNotBlank()) {
-                AsyncImage(
-                    model = item.leagueLogo,
-                    contentDescription = item.league,
-                    modifier = Modifier.size(22.dp),
-                    contentScale = ContentScale.Fit
-                )
-                Spacer(Modifier.width(7.dp))
+        when {
+            name == "All" -> Box(
+                Modifier.size(42.dp).clip(CircleShape)
+                    .background(if (selected) AccentGradient else Color(0xFF191627)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("All", color = Color.White, fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
-            Text(
-                item.league.takeUnless { it.isBlank() || it.equals("Other", true) || it.equals("Football", true) }.orEmpty(),
-                color = SecondaryText,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Icon(Icons.Default.AccessTime, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(5.dp))
-            Text(item.kickoff, color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            drawable != 0 -> Image(painterResource(drawable), name, Modifier.size(42.dp), contentScale = ContentScale.Fit)
+            logoUrl.isNotBlank() -> CachedNetworkLogo(logoUrl, name, 42.dp)
+            else -> Box(Modifier.height(42.dp), contentAlignment = Alignment.Center) {
+                Text(name.take(12), color = if (selected) Purple else SecondaryText, fontFamily = Inter,
+                    fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+            }
         }
+        Spacer(Modifier.height(5.dp))
+        Text(name, color = if (selected) PrimaryText else SecondaryText, fontFamily = Inter,
+            fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(3.dp))
+        Box(Modifier.width(if (selected) 22.dp else 0.dp).height(2.dp).clip(CircleShape).background(AccentGradient))
+    }
+}
 
-        Row(
-            Modifier.fillMaxWidth().padding(top = 11.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TeamDisplay(item.home, item.homeLogo, Modifier.weight(1f))
-            Text("VS", color = Color(0xFF87958C), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 7.dp))
-            TeamDisplay(item.away, item.awayLogo, Modifier.weight(1f))
-        }
+private fun leagueDrawable(league: String): Int {
+    val name = league.lowercase(Locale.ROOT)
+    return when {
+        "premier league" in name -> R.drawable.league_premier_league
+        "la liga" in name || "laliga" in name -> R.drawable.league_la_liga
+        "bundesliga" in name -> R.drawable.league_bundesliga
+        "serie a" in name -> R.drawable.league_serie_a
+        "ligue 1" in name -> R.drawable.league_ligue_1
+        "major league soccer" in name || name == "mls" -> R.drawable.league_mls
+        "liga mx" in name -> R.drawable.league_liga_mx
+        "nwsl" in name -> R.drawable.league_nwsl
+        else -> 0
+    }
+}
 
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 51.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Brush.horizontalGradient(listOf(PredictionStart, PredictionEnd)))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Default.GpsFixed, contentDescription = null, tint = AccentMint, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(
-                cleanPrediction(item.prediction),
-                color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 21.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+@Composable
+private fun MatchEditorialRow(match: MatchTip, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(top = 13.dp, bottom = 15.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val leagueRes = leagueDrawable(match.league)
+            when {
+                leagueRes != 0 -> Image(painterResource(leagueRes), match.league, Modifier.size(25.dp), contentScale = ContentScale.Fit)
+                match.leagueLogo.isNotBlank() -> CachedNetworkLogo(match.leagueLogo, match.league, 25.dp)
+            }
+            if (match.league.isNotBlank() && !match.league.equals("Other", true) && !match.league.equals("Football", true)) {
+                Text(match.league, color = SecondaryText, fontFamily = Inter, fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(start = 7.dp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            ClockGlyph()
             Spacer(Modifier.width(6.dp))
-            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFFB6D9C7), modifier = Modifier.size(20.dp))
+            Text(match.kickoff, color = SecondaryText, fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
+
+        Row(Modifier.fillMaxWidth().padding(top = 11.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            TeamColumn(match.home, match.homeLogo, Modifier.weight(1f))
+            Text("VS", color = Color(0xFF87829F), fontFamily = Inter, fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp))
+            TeamColumn(match.away, match.awayLogo, Modifier.weight(1f))
+        }
+
+        PredictionPill(match.prediction)
+        Spacer(Modifier.height(14.dp))
+        HorizontalDivider(color = DividerColor, thickness = 0.7.dp)
     }
 }
 
 @Composable
-private fun TeamDisplay(name: String, logo: String, modifier: Modifier = Modifier) {
+private fun TeamColumn(name: String, logoUrl: String, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        TeamCrest(name, logo, 78.dp)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            name,
-            color = PrimaryText,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            lineHeight = 17.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+        if (logoUrl.isNotBlank()) CachedNetworkLogo(logoUrl, "$name crest", 78.dp)
+        Spacer(Modifier.height(5.dp))
+        Text(name, color = PrimaryText, fontFamily = Inter, fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold, lineHeight = 19.sp, textAlign = TextAlign.Center,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun TeamCrest(name: String, url: String, size: Dp) {
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        if (url.isBlank()) {
-            Text(
-                name.split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.toString() }.joinToString("").uppercase(),
-                color = AccentMint, fontSize = 19.sp, fontWeight = FontWeight.Bold
-            )
-        } else {
-            AsyncImage(
-                model = url,
-                contentDescription = "$name crest",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit
-            )
+private fun PredictionPill(value: String) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(PredictionGradient)
+            .padding(horizontal = 15.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TargetGlyph()
+        Spacer(Modifier.width(11.dp))
+        Text(cleanPrediction(value), color = Color.White, fontFamily = Inter, fontSize = 17.sp,
+            fontWeight = FontWeight.Bold, lineHeight = 21.sp, textAlign = TextAlign.Center,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFFE9D7FF), modifier = Modifier.size(21.dp))
+    }
+}
+
+@Composable
+private fun ClockGlyph() {
+    Canvas(Modifier.size(16.dp)) {
+        val r = size.minDimension * 0.39f
+        drawCircle(SecondaryText, r, style = Stroke(width = 1.35.dp.toPx()))
+        drawLine(SecondaryText, androidx.compose.ui.geometry.Offset(center.x, center.y),
+            androidx.compose.ui.geometry.Offset(center.x, center.y - r * 0.58f), strokeWidth = 1.35.dp.toPx())
+        drawLine(SecondaryText, androidx.compose.ui.geometry.Offset(center.x, center.y),
+            androidx.compose.ui.geometry.Offset(center.x + r * 0.52f, center.y + r * 0.22f), strokeWidth = 1.35.dp.toPx())
+    }
+}
+
+@Composable
+private fun TargetGlyph() {
+    Canvas(Modifier.size(24.dp)) {
+        val r = size.minDimension * 0.37f
+        drawCircle(Color(0xFFD9B7FF), r, style = Stroke(width = 1.8.dp.toPx()))
+        drawCircle(Color(0xFFD9B7FF), r * 0.48f, style = Stroke(width = 1.5.dp.toPx()))
+        drawLine(Color(0xFFD9B7FF),
+            androidx.compose.ui.geometry.Offset(center.x + r * 0.12f, center.y - r * 0.12f),
+            androidx.compose.ui.geometry.Offset(size.width - 1.dp.toPx(), 1.dp.toPx()),
+            strokeWidth = 1.7.dp.toPx())
+    }
+}
+
+@Composable
+private fun CachedNetworkLogo(url: String, description: String, size: Dp) {
+    val context = LocalContext.current
+    val request = remember(url) {
+        ImageRequest.Builder(context).data(url)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .crossfade(false)
+            .build()
+    }
+    AsyncImage(model = request, contentDescription = description,
+        modifier = Modifier.size(size), contentScale = ContentScale.Fit)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MatchDetailScreen(match: MatchTip, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = Purple, background = AppBackground, surface = AppBackground,
+        onBackground = PrimaryText, onSurface = PrimaryText, secondary = SecondaryText
+    )) {
+        Scaffold(containerColor = AppBackground, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).statusBarsPadding().navigationBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = PrimaryText)
+                    }
+                    Text("Match details", color = PrimaryText, fontFamily = Inter, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 15.dp, bottom = 28.dp)) {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val local = leagueDrawable(match.league)
+                            if (local != 0) Image(painterResource(local), match.league, Modifier.size(25.dp))
+                            else if (match.leagueLogo.isNotBlank()) CachedNetworkLogo(match.leagueLogo, match.league, 25.dp)
+                            Text(match.league, color = SecondaryText, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp).weight(1f))
+                            ClockGlyph()
+                            Spacer(Modifier.width(6.dp))
+                            Text(match.kickoff, color = SecondaryText, fontFamily = Inter, fontSize = 13.sp)
+                        }
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(top = 30.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TeamColumn(match.home, match.homeLogo, Modifier.weight(1f))
+                            Text("VS", color = SecondaryText, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 7.dp))
+                            TeamColumn(match.away, match.awayLogo, Modifier.weight(1f))
+                        }
+                    }
+                    item {
+                        Text("PREDICTION", color = SecondaryText, fontFamily = Inter, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.7.sp)
+                        Text(cleanPrediction(match.prediction), color = Purple, fontFamily = Inter, fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp, modifier = Modifier.padding(top = 8.dp, bottom = 25.dp))
+                        HorizontalDivider(color = DividerColor)
+                    }
+                    if (match.hotTip.isNotBlank() && match.hotTip != match.prediction) {
+                        item {
+                            Text("HOT TIP", color = SecondaryText, fontFamily = Inter, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.6.sp, modifier = Modifier.padding(top = 22.dp))
+                            Text(match.hotTip, color = PrimaryText, fontFamily = Inter, fontSize = 17.sp, fontWeight = FontWeight.Medium,
+                                lineHeight = 24.sp, modifier = Modifier.padding(top = 7.dp, bottom = 19.dp))
+                            HorizontalDivider(color = DividerColor)
+                        }
+                    }
+                    if (match.otherTips.isNotEmpty()) {
+                        item {
+                            Text("OTHER MARKETS", color = SecondaryText, fontFamily = Inter, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.6.sp, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
+                        }
+                        items(match.otherTips) { market ->
+                            Text(market, color = PrimaryText, fontFamily = Inter, fontSize = 15.sp, lineHeight = 21.sp,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
+                            HorizontalDivider(color = DividerColor)
+                        }
+                    }
+                    item {
+                        Text("Source: Football Whispers", color = SecondaryText, fontFamily = Inter, fontSize = 11.sp,
+                            modifier = Modifier.padding(top = 22.dp))
+                    }
+                }
+            }
         }
     }
 }
 
 private fun cleanPrediction(value: String): String =
-    value.replace("🔥", "").replace("✨", "").replace(Regex("\\s+"), " ").trim()
+    value.replace("🔥", "").replace("✨", "").replace(Regex("\\\\s+"), " ").trim()

@@ -124,7 +124,6 @@ private fun WhispersApp(
     var standings by remember { mutableStateOf(emptyList<StandingRow>()) }
     var activeTab by remember { mutableStateOf("Matches") }
     var selectedMatch by remember { mutableStateOf<Fixture?>(null) }
-    var analysis by remember { mutableStateOf<MatchAnalysis?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -184,21 +183,8 @@ private fun WhispersApp(
         if (activeTab == "Tables" && selectedCode.isNotBlank()) loadStandings(selectedCode)
     }
 
-    LaunchedEffect(selectedMatch?.id) {
-        val match = selectedMatch ?: return@LaunchedEffect
-        analysis = null
-        loading = true
-        FootballDataRepository.getMatchAnalysis(match).onSuccess {
-            analysis = it
-        }.onFailure {
-            error = it.message ?: "Match analysis unavailable."
-        }
-        loading = false
-    }
-
     BackHandler(enabled = selectedMatch != null) {
         selectedMatch = null
-        analysis = null
     }
 
     val currentCompetition = competitions.firstOrNull { it.code == selectedCode }
@@ -218,9 +204,7 @@ private fun WhispersApp(
         if (selectedMatch != null) {
             MatchDetailScreen(
                 match = selectedMatch!!,
-                analysis = analysis,
-                loading = loading,
-                onBack = { selectedMatch = null; analysis = null }
+                onBack = { selectedMatch = null }
             )
         } else {
             Scaffold(
@@ -343,7 +327,7 @@ private fun WhispersApp(
             ) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp)) {
                     Text("Whispers", color = Ink, fontFamily = Inter, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                    Text("Football data provided by the Football-Data.org API.", color = Muted,
+                    Text("Football data provided by the Football-Data.org API. The free tier covers 12 competitions; scores and schedules may be delayed.", color = Muted,
                         fontFamily = Inter, fontSize = 12.sp, modifier = Modifier.padding(top = 9.dp, bottom = 13.dp))
                     TextButton(onClick = { settingsOpen = false; onPrivacyOptions() }) {
                         Text("Privacy & advertising choices", color = Blue, fontFamily = Inter, fontWeight = FontWeight.SemiBold)
@@ -466,7 +450,7 @@ private fun EmptyState(title: String, subtitle: String) {
 }
 
 @Composable
-private fun MatchDetailScreen(match: Fixture, analysis: MatchAnalysis?, loading: Boolean, onBack: () -> Unit) {
+private fun MatchDetailScreen(match: Fixture, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Paper).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Ink) }
@@ -497,36 +481,16 @@ private fun MatchDetailScreen(match: Fixture, analysis: MatchAnalysis?, loading:
                 HorizontalDivider(color = Line)
             }
             item {
-                Text("Recent form", color = Ink, fontFamily = Inter, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 22.dp, bottom = 13.dp))
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Blue, trackColor = Line)
-                else if (analysis != null) {
-                    FormLine(match.homeTeam, analysis.homeForm)
-                    FormLine(match.awayTeam, analysis.awayForm)
-                } else Text("Form data is not available for this fixture.", color = Muted, fontFamily = Inter, fontSize = 12.sp)
+                Text("Team form & history", color = Ink, fontFamily = Inter, fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
+                Text(
+                    "Additional team-form and historical data are not included in the current free data tier.",
+                    color = Muted,
+                    fontFamily = Inter,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
                 HorizontalDivider(color = Line, modifier = Modifier.padding(top = 18.dp))
-            }
-            item {
-                Text("Previous meetings", color = Ink, fontFamily = Inter, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 22.dp, bottom = 10.dp))
-            }
-            if (analysis?.headToHead?.isNotEmpty() == true) {
-                items(analysis.headToHead, key = { "meeting-" + it.id }) { previous ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(previous.shortDate(), color = Muted, fontFamily = Inter, fontSize = 10.sp, modifier = Modifier.width(67.dp))
-                        Text(previous.homeTeam, color = Ink, fontFamily = Inter, fontSize = 11.sp, modifier = Modifier.weight(1f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(previous.scoreText(), color = Ink, fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text(previous.awayTeam, color = Ink, fontFamily = Inter, fontSize = 11.sp, textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    HorizontalDivider(color = Line, thickness = 0.7.dp)
-                }
-            } else {
-                item {
-                    Text(if (loading) "Loading previous meetings…" else "No previous meetings are available.",
-                        color = Muted, fontFamily = Inter, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
-                }
             }
             item {
                 Text("Data provided by Football-Data.org", color = Muted, fontFamily = Inter, fontSize = 10.sp,
@@ -546,25 +510,6 @@ private fun DetailTeam(name: String, modifier: Modifier) {
         Text(name, color = Ink, fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp,
             modifier = Modifier.padding(top = 8.dp))
-    }
-}
-
-@Composable
-private fun FormLine(teamName: String, form: List<FormResult>) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(teamName, color = Ink, fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (form.isEmpty()) {
-            Text("No recent form", color = Muted, fontFamily = Inter, fontSize = 10.sp)
-        } else {
-            form.take(5).forEach { result ->
-                val color = when (result.result) { "W" -> Green; "L" -> Red; else -> Muted }
-                Box(Modifier.padding(start = 4.dp).size(22.dp).clip(CircleShape).background(color.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center) {
-                    Text(result.result, color = color, fontFamily = Inter, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
     }
 }
 

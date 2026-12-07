@@ -12,7 +12,7 @@ The app uses the football-data.org API through a Cloudflare Worker proxy.
 3. Deploy the Worker in `backend/worker` and store the API token as the Worker secret `FOOTBALL_DATA_TOKEN`.
 4. Set the Worker URL as GitHub Actions secret `WHISPERS_API_BASE_URL`.
 
-The Worker caches responses to reduce API usage. The free plan currently lists 12 competitions, delayed scores/schedules, fixtures and league tables, with a 10 calls/minute limit. The app can be distributed worldwide, but the free data plan does not provide worldwide competition coverage; a broader plan may be required later. Scores and schedules are delayed on this tier.
+The Worker caches responses to reduce API usage. The free plan covers the 12 supported competitions (Champions League, Primeira Liga, Premier League, Eredivisie, Bundesliga, Ligue 1, Serie A, La Liga, Championship, Brazil's Serie A, World Cup and European Championship), with delayed scores/schedules, fixtures and league tables, and 10 calls/minute. The app can be distributed worldwide, but the free data plan does not provide worldwide competition coverage; a broader plan may be required later. Scores and schedules are delayed on this tier.
 
 The app displays the required attribution: **Football data provided by the Football-Data.org API**.
 

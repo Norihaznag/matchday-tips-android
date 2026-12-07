@@ -76,37 +76,9 @@ data class StandingRow(
     val points: Int
 )
 
-data class FormResult(
-    val result: String,
-    val opponent: String,
-    val score: String,
-    val utcDate: String
-)
-
-data class PreviousMeeting(
-    val id: Int,
-    val utcDate: String,
-    val homeTeam: String,
-    val awayTeam: String,
-    val homeScore: Int?,
-    val awayScore: Int?
-) {
-    fun shortDate(): String = runCatching {
-        DateTimeFormatter.ofPattern("d MMM yy", Locale.getDefault())
-            .withZone(ZoneId.systemDefault()).format(Instant.parse(utcDate))
-    }.getOrDefault("")
-
-    fun scoreText(): String =
-        if (homeScore != null && awayScore != null) "$homeScore–$awayScore" else "–"
-}
-
-data class MatchAnalysis(
-    val homeForm: List<FormResult>,
-    val awayForm: List<FormResult>,
-    val headToHead: List<PreviousMeeting>
-)
-
 object FootballDataRepository {
+    private val freeCompetitionCodes = listOf("CL", "PPL", "PL", "DED", "BL1", "FL1", "SA", "PD", "ELC", "BSA", "WC", "EC")
+
     private val client = OkHttpClient.Builder()
         .callTimeout(Duration.ofSeconds(12))
         .connectTimeout(Duration.ofSeconds(6))
@@ -119,7 +91,7 @@ object FootballDataRepository {
         (0 until items.length()).mapNotNull { index ->
             val o = items.optJSONObject(index) ?: return@mapNotNull null
             val code = o.optString("code")
-            if (code.isBlank()) return@mapNotNull null
+            if (code !in freeCompetitionCodes) return@mapNotNull null
             Competition(
                 id = o.optInt("id"),
                 code = code,
@@ -127,7 +99,7 @@ object FootballDataRepository {
                 area = o.optJSONObject("area")?.optString("name").orEmpty(),
                 type = o.optString("type", "LEAGUE")
             )
-        }.sortedBy { it.name }
+        }.sortedBy { freeCompetitionCodes.indexOf(it.code) }
     }
 
     suspend fun getMatches(code: String, from: String, to: String): Result<List<Fixture>> = runCatching {
@@ -162,37 +134,6 @@ object FootballDataRepository {
                 points = o.optInt("points")
             )
         }
-    }
-
-    suspend fun getMatchAnalysis(fixture: Fixture): Result<MatchAnalysis> = runCatching {
-        val start = runCatching {
-            Instant.parse(fixture.utcDate).atZone(ZoneId.of("UTC")).toLocalDate().minusMonths(3).toString()
-        }.getOrDefault(java.time.LocalDate.now().minusMonths(3).toString())
-        val end = java.time.LocalDate.now().plusDays(1).toString()
-
-        val homeMatches = runCatching {
-            get(
-                "/api/teams/" + fixture.homeTeamId + "/matches",
-                mapOf("status" to "FINISHED", "dateFrom" to start, "dateTo" to end, "limit" to "5")
-            )
-        }.getOrNull()
-
-        val awayMatches = runCatching {
-            get(
-                "/api/teams/" + fixture.awayTeamId + "/matches",
-                mapOf("status" to "FINISHED", "dateFrom" to start, "dateTo" to end, "limit" to "5")
-            )
-        }.getOrNull()
-
-        val h2h = runCatching {
-            get("/api/matches/" + fixture.id + "/head2head", mapOf("limit" to "10"))
-        }.getOrNull()
-
-        MatchAnalysis(
-            homeForm = parseForm(homeMatches?.optJSONArray("matches"), fixture.homeTeamId),
-            awayForm = parseForm(awayMatches?.optJSONArray("matches"), fixture.awayTeamId),
-            headToHead = parseH2h(h2h?.optJSONArray("matches"))
-        )
     }
 
     private suspend fun get(path: String, query: Map<String, String> = emptyMap()): JSONObject =
@@ -253,50 +194,6 @@ object FootballDataRepository {
                 awayScore = score.optIntOrNull("away")
             )
         }.sortedBy { it.utcDate }
-    }
-
-    private fun parseForm(array: JSONArray?, teamId: Int): List<FormResult> {
-        if (array == null) return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
-            val o = array.optJSONObject(index) ?: return@mapNotNull null
-            val home = o.optJSONObject("homeTeam") ?: JSONObject()
-            val away = o.optJSONObject("awayTeam") ?: JSONObject()
-            val score = o.optJSONObject("score")?.optJSONObject("fullTime") ?: JSONObject()
-            val homeScore = score.optIntOrNull("home") ?: return@mapNotNull null
-            val awayScore = score.optIntOrNull("away") ?: return@mapNotNull null
-            val isHome = home.optInt("id") == teamId
-            val own = if (isHome) homeScore else awayScore
-            val opponent = if (isHome) awayScore else homeScore
-            val result = when {
-                own > opponent -> "W"
-                own < opponent -> "L"
-                else -> "D"
-            }
-            FormResult(
-                result = result,
-                opponent = if (isHome) away.optString("name") else home.optString("name"),
-                score = if (isHome) "$own-$opponent" else "$opponent-$own",
-                utcDate = o.optString("utcDate")
-            )
-        }.sortedByDescending { it.utcDate }.take(5).reversed()
-    }
-
-    private fun parseH2h(array: JSONArray?): List<PreviousMeeting> {
-        if (array == null) return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
-            val o = array.optJSONObject(index) ?: return@mapNotNull null
-            val home = o.optJSONObject("homeTeam") ?: JSONObject()
-            val away = o.optJSONObject("awayTeam") ?: JSONObject()
-            val score = o.optJSONObject("score")?.optJSONObject("fullTime") ?: JSONObject()
-            PreviousMeeting(
-                id = o.optInt("id"),
-                utcDate = o.optString("utcDate"),
-                homeTeam = home.optString("shortName", home.optString("name")),
-                awayTeam = away.optString("shortName", away.optString("name")),
-                homeScore = score.optIntOrNull("home"),
-                awayScore = score.optIntOrNull("away")
-            )
-        }.sortedByDescending { it.utcDate }
     }
 
     fun encode(competitions: List<Competition>, matches: List<Fixture>): String =

@@ -17,15 +17,12 @@ function errorJson(message, status = 400) {
 function isAllowed(path) {
   return path === "/api/competitions" ||
     /^\/api\/competitions\/[A-Z0-9]{2,5}\/(matches|standings)$/.test(path) ||
-    /^\/api\/matches\/\d+(\/head2head)?$/.test(path) ||
-    /^\/api\/teams\/\d+\/matches$/.test(path);
+    false;
 }
 
 function ttl(path) {
-  if (path.endsWith("/head2head")) return 86400;
   if (path.endsWith("/standings")) return 7200;
   if (path === "/api/competitions") return 43200;
-  if (path.includes("/teams/") && path.endsWith("/matches")) return 1800;
   if (path.includes("/matches/")) return 600;
   return 1200;
 }
@@ -35,11 +32,7 @@ function safeQuery(path, source) {
     ? ["dateFrom", "dateTo", "status", "matchday", "stage", "group", "limit", "venue", "competitions"]
     : path.endsWith("/standings")
       ? ["season", "matchday", "date"]
-      : path.endsWith("/head2head")
-        ? ["limit"]
-        : path.includes("/teams/")
-          ? ["dateFrom", "dateTo", "status", "limit", "venue", "competitions"]
-          : [];
+      : [];
   const out = new URLSearchParams();
   for (const key of allowed) {
     const value = source.get(key);

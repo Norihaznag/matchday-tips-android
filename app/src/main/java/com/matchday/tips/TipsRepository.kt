@@ -107,7 +107,7 @@ object TipsRepository {
             val node = current ?: return null
             val text = node.text()
             if (text.contains("Our prediction", ignoreCase = true) &&
-                fixturePattern.containsMatchIn(text) && text.length < 5000
+                text.contains(" vs ", ignoreCase = true) && text.length < 5000
             ) return node
             current = node.parent()
         }
